@@ -320,7 +320,31 @@ fn parse_shim(shim: &Path) -> Option<LaunchTarget> {
 }
 
 /// Run `<agent> --version` with a timeout and extract a version string.
+/// A real Windows program starts with the "MZ" header. npm placeholders
+/// (left behind when an install script was blocked or an update failed) are
+/// tiny text files with an .exe name, which Windows refuses to run with a
+/// cryptic "not compatible with this version" error.
+pub fn check_binary(target: &LaunchTarget) -> Result<(), String> {
+    let p = &target.program;
+    let is_exe = p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("exe")).unwrap_or(false);
+    if !is_exe {
+        return Ok(());
+    }
+    use std::io::Read;
+    let mut head = [0u8; 2];
+    let ok = std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"MZ";
+    if ok {
+        return Ok(());
+    }
+    let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    Err(format!(
+        "{} is not a working program ({size} bytes). The install looks incomplete, often because npm blocked its install script or an auto-update failed. Reinstall the CLI.",
+        p.display()
+    ))
+}
+
 pub fn probe_version(target: &LaunchTarget, args: &[&str]) -> Result<String, String> {
+    check_binary(target)?;
     let mut cmd = hidden_command(&target.program);
     cmd.args(&target.prefix_args).args(args);
     cmd.stdin(std::process::Stdio::null())

@@ -150,17 +150,25 @@ fn detect_all(state: &AppState) -> AppResult<Vec<AgentDto>> {
                     _ => agents::locate(a.binaries()),
                 };
                 let mut version = None;
+                let mut broken = false;
                 if let Some(p) = &path {
-                    match agents::probe_version(&agents::resolve_launch(p), a.version_args()) {
-                        Ok(v) => version = Some(v),
-                        Err(e) => detection_error = Some(format!("Found, but `--version` failed: {e}")),
+                    let target = agents::resolve_launch(p);
+                    match agents::check_binary(&target) {
+                        Err(e) => {
+                            broken = true;
+                            detection_error = Some(e);
+                        }
+                        Ok(()) => match agents::probe_version(&target, a.version_args()) {
+                            Ok(v) => version = Some(v),
+                            Err(e) => detection_error = Some(format!("Found, but `--version` failed: {e}")),
+                        },
                     }
                 }
                 AgentDto {
                     id: a.id().into(),
                     provider: a.provider().into(),
                     name: a.name().into(),
-                    install_state: if path.is_some() { "installed".into() } else { "missing".into() },
+                    install_state: if broken { "broken".into() } else if path.is_some() { "installed".into() } else { "missing".into() },
                     executable_path: path.map(|p| p.to_string_lossy().into()),
                     version,
                     capabilities: a.capabilities(),
@@ -339,7 +347,10 @@ fn agent_target(state: &AppState, agent_id: &str) -> AppResult<(AgentDto, agents
         .filter(|_| agent.install_state == "installed")
         .ok_or_else(|| AppError::Invalid(format!("{} is not installed. {}", agent.name, agent.install_hint)))?;
     let exe = agents::validate_executable(&path)?;
-    Ok((agent, agents::resolve_launch(&exe)))
+    let target = agents::resolve_launch(&exe);
+    // Re-checked at launch: the install can break after detection (updates).
+    agents::check_binary(&target).map_err(|e| AppError::Invalid(format!("{} can't start: {e} Then re-scan agents in Settings.", agent.name)))?;
+    Ok((agent, target))
 }
 
 struct Launch {

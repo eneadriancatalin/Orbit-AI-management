@@ -34,6 +34,18 @@
   ],
   "log": [
     {
+      "at": "2026-12-05T14:07:43.379Z",
+      "t": "Detectie 'Broken install' (claude.exe placeholder)"
+    },
+    {
+      "at": "2026-12-05T14:07:43.318Z",
+      "t": "Fix: variabile de sesiune-gazda nu mai ajung la agenti"
+    },
+    {
+      "at": "2026-12-05T14:07:43.251Z",
+      "t": "Test real Claude Code: pornire, terminal live, status waiting OK"
+    },
+    {
       "at": "2026-12-05T14:01:25.894Z",
       "t": "Început: Test sesiune reala Claude Code"
     },
@@ -310,5 +322,5 @@
       ]
     }
   ],
-  "updatedAt": "2026-12-05T14:01:25.894Z"
+  "updatedAt": "2026-12-05T14:07:43.379Z"
 }

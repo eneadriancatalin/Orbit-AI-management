@@ -35,6 +35,7 @@ import {
   Tooltip,
 } from "@/components/ui/overlays";
 import { api, runtime } from "@/services/backend";
+import { installLabel } from "@/types/domain";
 import { useSettings } from "@/store/settings";
 import { toast } from "sonner";
 import { modKey } from "@/lib/format";
@@ -277,7 +278,7 @@ export function Sidebar() {
               icon={<AgentIcon provider={a.provider} size={16} className="rounded-[4px]" />}
               label={a.name}
               count={sessionsByAgent[a.id]}
-              trailing={a.installState !== "installed" ? <span className="text-label-12 text-gray-700">Not found</span> : null}
+              trailing={a.installState !== "installed" ? <span className={cn("text-label-12", a.installState === "broken" ? "text-amber-900" : "text-gray-700")}>{installLabel(a.installState)}</span> : null}
             />
           ))}
         </Section>

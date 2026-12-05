@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Input, Kbd, Segmented, Toggle } from "@/components/ui/primitives";
 import { AgentIcon } from "@/components/brand/AgentIcon";
 import { Menu, MenuCheckItem, MenuContent, MenuTrigger } from "@/components/ui/overlays";
-import type { Agent } from "@/types/domain";
+import { installLabel, type Agent } from "@/types/domain";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: "general", label: "General", icon: <SlidersHorizontal /> },
@@ -396,31 +396,32 @@ function Agents() {
         <div className="-mx-5 border-t border-gray-a400">
           {agents.map((a) => (
             <div key={a.id} className="border-b border-gray-a400 px-5 py-3 last:border-b-0">
-              <div className="flex items-center gap-3">
+              <div className="flex items-start gap-3">
                 <AgentIcon provider={a.provider} size={28} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-label-14 font-medium">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-label-14 font-medium">
                     {a.name}
                     {a.version && <span className="font-mono text-[11px] font-normal text-gray-800">v{a.version}</span>}
                     {!a.builtin && <Badge>custom</Badge>}
+                    {a.installState === "installed" ? <Badge tone="green">Installed</Badge> : <Badge tone="amber">{installLabel(a.installState)}</Badge>}
                   </div>
                   {a.installState === "installed" ? (
-                    <div className="truncate font-mono text-[12px] text-gray-900">{a.executablePath}</div>
+                    <div className="mt-0.5 truncate font-mono text-[12px] text-gray-900" title={a.executablePath ?? undefined}>{a.executablePath}</div>
                   ) : (
-                    <div className="truncate text-label-12 text-gray-900">
-                      {a.detectionError ?? "Not found."} Install: <code className="font-mono text-[11px] text-gray-1000">{a.installHint}</code>
+                    <div className="mt-0.5 break-words text-label-12 text-gray-900">
+                      {a.detectionError ?? "Not found on PATH."} {a.installState === "broken" ? "Fix:" : "Install:"}{" "}
+                      <code className="selectable font-mono text-[11px] text-gray-1000">{a.installHint}</code>
                     </div>
                   )}
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {a.capabilities.resume && <Badge>resume</Badge>}
+                    {a.capabilities.continueLast && <Badge>continue</Badge>}
+                    {a.capabilities.headless && <Badge>headless</Badge>}
+                    {a.capabilities.modelSelection && <Badge>models</Badge>}
+                  </div>
                 </div>
-                <div className="hidden gap-1 xl:flex">
-                  {a.capabilities.resume && <Badge>resume</Badge>}
-                  {a.capabilities.continueLast && <Badge>continue</Badge>}
-                  {a.capabilities.headless && <Badge>headless</Badge>}
-                  {a.capabilities.modelSelection && <Badge>models</Badge>}
-                </div>
-                {a.installState === "installed" ? <Badge tone="green">Installed</Badge> : <Badge tone="amber">Missing</Badge>}
                 {a.docsUrl && (
-                  <a href={a.docsUrl} target="_blank" rel="noreferrer" className="text-gray-800 hover:text-gray-1000" title="Documentation">
+                  <a href={a.docsUrl} target="_blank" rel="noreferrer" className="mt-1 text-gray-800 hover:text-gray-1000" title="Documentation">
                     <ExternalLink className="size-4" />
                   </a>
                 )}

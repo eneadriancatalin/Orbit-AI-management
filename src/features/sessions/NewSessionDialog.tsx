@@ -11,6 +11,7 @@ import { Dialog, Menu, MenuCheckItem, MenuContent, MenuLabel, MenuTrigger } from
 import { Button } from "@/components/ui/button";
 import { Input, Kbd, Textarea, Toggle } from "@/components/ui/primitives";
 import { AgentIcon } from "@/components/brand/AgentIcon";
+import { installLabel } from "@/types/domain";
 
 function Label({ children, hint }: { children: ReactNode; hint?: string }) {
   return (
@@ -150,7 +151,7 @@ export function NewSessionDialog() {
                   <span className="min-w-0 flex-1">
                     <span className="block text-label-14 font-medium">{a.name}</span>
                     <span className={cn("block text-label-12", missing ? "text-amber-900" : "text-gray-900")}>
-                      {missing ? "Not installed" : a.version ? `v${a.version}` : "Installed"}
+                      {missing ? installLabel(a.installState) : a.version ? `v${a.version}` : "Installed"}
                     </span>
                   </span>
                   {active && <Check className="size-4 text-gray-1000" />}
@@ -162,7 +163,11 @@ export function NewSessionDialog() {
             <div className="mt-2 flex items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-copy-13 text-amber-900 shadow-[0_0_0_1px_var(--ds-amber-400)]">
               <Info className="mt-0.5 size-4 shrink-0" />
               <span>
-                {agent.name} wasn’t found. Install it with <code className="font-mono text-[12px]">{agent.installHint}</code>, then re-scan in Settings → Agents.
+                {agent.installState === "broken" ? (
+                  <>{agent.detectionError} Fix: <code className="font-mono text-[12px]">{agent.installHint}</code>, then re-scan in Settings → Agents.</>
+                ) : (
+                  <>{agent.name} wasn’t found. Install it with <code className="font-mono text-[12px]">{agent.installHint}</code>, then re-scan in Settings → Agents.</>
+                )}
               </span>
             </div>
           )}

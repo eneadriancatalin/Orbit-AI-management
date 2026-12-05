@@ -7,7 +7,11 @@ export type AgentProvider = "claude-code" | "codex" | "gemini" | "opencode" | "c
 
 export type SessionStatus = "running" | "waiting" | "error" | "completed" | "stopped" | "idle";
 
-export type AgentInstallState = "installed" | "missing" | "unknown";
+export type AgentInstallState = "installed" | "missing" | "broken" | "unknown";
+
+export function installLabel(state: AgentInstallState): string {
+  return state === "installed" ? "Installed" : state === "broken" ? "Broken install" : "Not found";
+}
 
 export interface AgentCapabilities {
   headless: boolean;
