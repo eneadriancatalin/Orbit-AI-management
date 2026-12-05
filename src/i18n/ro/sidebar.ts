@@ -93,6 +93,8 @@ const ro: Record<string, string> = {
     "Sfat: clic dreapta pe un folder în Explorer → Open in ORBIT (activează din Setări).",
   "Added {name}": "Am adăugat {name}",
   "Could not open folder": "Folderul nu a putut fi deschis",
+  Free: "Liber",
+  "Agents not tied to any project, started in your user folder": "Agenți care nu țin de niciun proiect, porniți în folderul tău de utilizator",
 };
 
 export default ro;

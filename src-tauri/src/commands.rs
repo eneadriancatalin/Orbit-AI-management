@@ -964,6 +964,7 @@ pub async fn worktree_remove(app: AppHandle, state: State<'_, AppState>, path: S
 const ALLOWED_SETTINGS: &[&str] = &[
     "general.theme",
     "general.language",
+    "general.freeProjectId",
     "general.startup",
     "general.defaultProjectDir",
     "terminal.fontFamily",

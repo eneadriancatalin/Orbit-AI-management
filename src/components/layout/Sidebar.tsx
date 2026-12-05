@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { ChevronRight, FolderOpen, LayoutDashboard, Layers, LogOut, Pencil, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
+import { ChevronRight, FolderOpen, LayoutDashboard, Layers, LogOut, MessageSquare, Pencil, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
+import { openFree, useFreeProjectId } from "@/features/free/free";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
 import { useUI } from "@/store/ui";
@@ -116,6 +117,7 @@ export function Sidebar() {
   const groups = useWorkspace((s) => s.groups);
   const sessions = useWorkspace((s) => s.sessions);
   const currentId = useCurrentProjectId();
+  const freeId = useFreeProjectId();
   const currentGroup = useCurrentGroupId();
   const waitingCount = sessions.filter((s) => isLive(s) && s.status === "waiting").length;
 
@@ -173,7 +175,7 @@ export function Sidebar() {
   }, [sessions]);
 
   const byName = (a: Project, b: Project) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name);
-  const ungrouped = useMemo(() => projects.filter((p) => !p.groupId || !groups.some((g) => g.id === p.groupId)).sort(byName), [projects, groups]);
+  const ungrouped = useMemo(() => projects.filter((p) => p.id !== freeId && (!p.groupId || !groups.some((g) => g.id === p.groupId))).sort(byName), [projects, groups, freeId]);
   const members = useMemo(() => {
     const m: Record<string, Project[]> = {};
     for (const p of projects) if (p.groupId) (m[p.groupId] ??= []).push(p);
@@ -353,6 +355,16 @@ export function Sidebar() {
               {waitingCount}
             </span>
           )}
+        </Row>
+        <Row active={!!freeId && currentId === freeId} onClick={() => void openFree()} title={t("Agents not tied to any project, started in your user folder")}>
+          <MessageSquare className="size-4" />
+          <span className="flex-1">{t("Free")}</span>
+          {(() => {
+            const live = (byProject[freeId] ?? []).filter(isLive);
+            if (live.some((s) => s.status === "waiting")) return <span className="size-2 rounded-full bg-amber-700" />;
+            if (live.some((s) => s.status === "running")) return <span className="size-2 animate-pulse rounded-full bg-green-700" />;
+            return null;
+          })()}
         </Row>
       </div>
 

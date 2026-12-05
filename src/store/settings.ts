@@ -4,6 +4,7 @@ import { api, runtime } from "@/services/backend";
 /** Typed view over the persisted (SQLite) settings with defaults. */
 export interface OrbitSettings {
   "general.language": "ro" | "en";
+  "general.freeProjectId": string;
   "general.startup": "restore" | "dashboard";
   "general.defaultProjectDir": string;
   "terminal.fontFamily": string;
@@ -28,6 +29,7 @@ export interface SavedPrompt {
 
 export const DEFAULT_SETTINGS: OrbitSettings = {
   "general.language": "ro",
+  "general.freeProjectId": "",
   "general.startup": "restore",
   "general.defaultProjectDir": "",
   "terminal.fontFamily": "Geist Mono Variable",

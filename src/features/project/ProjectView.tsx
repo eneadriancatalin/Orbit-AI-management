@@ -37,6 +37,7 @@ import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tooltip } from "@/components/ui/overlays";
 import { TerminalPane } from "@/features/terminal/TerminalPane";
 import { ImagesPanel, useSessionImages } from "@/features/images/Images";
+import { useFreeProjectId } from "@/features/free/free";
 import { ProjectIcon } from "./ProjectIcon";
 import { disposeTerminal, resetTerminal } from "@/features/terminal/registry";
 
@@ -201,6 +202,8 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
   const now = useNow(30_000);
   const agent = installed.find((a) => a.id === agentId) ?? installed[0];
   const group = scope.kind === "group";
+  const freeId = useFreeProjectId();
+  const free = scope.kind === "project" && freeId === scope.project.id;
   const [each, setEach] = useState(false);
   const key = scope.kind === "project" ? scope.project.id : `group:${scope.group.id}`;
   const saved = useSettings((s) => s.values["prompts.saved"]);
@@ -363,7 +366,7 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
           </div>
         )}
 
-        <div>
+        {!free && <div>
           <div className="mb-2 flex items-center gap-1.5 text-label-12 text-gray-800">
             <Sparkles className="size-3.5" /> {t("Ideas")}
           </div>
@@ -378,7 +381,7 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
 
         {history.length > 0 && (
           <div>
@@ -619,6 +622,7 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
   const route = useUI((s) => s.route);
   const { closeTerminal, setLastTab, setLayout, openDiff, ask, navigate } = useUI.getState();
   const t = useT();
+  const isFree = useFreeProjectId() === projectId;
 
   const mine = useMemo(() => (scope ? sessions.filter((s) => inScope(scope, s)) : []), [sessions, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabs = useMemo(
@@ -787,7 +791,7 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
                   <Code2 className="size-4" />
                 </IconButton>
               </Tooltip>
-              <SiteMenu projectId={scope.project.id} />
+              {!isFree && <SiteMenu projectId={scope.project.id} />}
             </>
           )}
           {scope.kind === "project" ? (
@@ -815,9 +819,9 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
               <MenuContent align="end">
                 {scope.kind === "project" && (
                   <>
-                    <MenuItem icon={<Pencil />} onSelect={() => useUI.setState({ renameProjectId: scope.project.id })}>
+                    {!isFree && <MenuItem icon={<Pencil />} onSelect={() => useUI.setState({ renameProjectId: scope.project.id })}>
                       {t("Rename project…")}
-                    </MenuItem>
+                    </MenuItem>}
                     <MenuItem icon={<Plus />} onSelect={() => useUI.getState().openNewSession({ projectId: scope.project.id })}>
                       {t("New session with options…")}
                     </MenuItem>
