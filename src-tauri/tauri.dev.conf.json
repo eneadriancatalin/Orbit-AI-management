@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ORBIT Dev",
+  "identifier": "dev.orbit.desktop.devbuild",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "ORBIT (dev)",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 600,
+        "center": true,
+        "backgroundColor": "#000000",
+        "theme": "Dark"
+      }
+    ]
+  }
+}
