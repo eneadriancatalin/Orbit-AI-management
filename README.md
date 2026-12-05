@@ -6,6 +6,7 @@
   <a href="https://github.com/eneadriancatalin/Orbit-AI-management/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0070f3?style=for-the-badge&logo=windows&logoColor=white"></a>
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-24c8db?style=for-the-badge&logo=tauri&logoColor=white">
   <img alt="Local-first" src="https://img.shields.io/badge/local--first-no%20cloud-111?style=for-the-badge">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge"></a>
 </p>
 
 **ORBIT** is a small, fast desktop app for working with AI coding agents (Claude Code, Codex CLI, Gemini CLI, OpenCode or any CLI you add) across all your projects. Pick a project on the left, tell the agent what to do, and jump between projects without losing a single running terminal.
@@ -123,3 +124,7 @@ src-tauri/src/
 </details>
 
 Built with [Tauri 2](https://tauri.app), Rust, React, TypeScript, Tailwind CSS and Zustand, in the style of Vercel's Geist design system.
+
+## License
+
+[MIT](LICENSE) © 2026 Ene Adrian Catalin
