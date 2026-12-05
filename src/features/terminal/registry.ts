@@ -88,6 +88,9 @@ export function getTerminal(sessionId: string): TermEntry {
     cursorStyle: s["terminal.cursorStyle"],
     cursorBlink: s["terminal.cursorBlink"],
     scrollback: s["terminal.scrollback"],
+    // The wheel glides instead of jumping line by line.
+    smoothScrollDuration: 125,
+    scrollSensitivity: 2,
     allowProposedApi: true,
     convertEol: false,
     macOptionIsMeta: true,
