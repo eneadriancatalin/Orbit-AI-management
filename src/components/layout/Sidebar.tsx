@@ -62,17 +62,35 @@ function Activity({ list }: { list?: Session[] }) {
   );
 }
 
-function LiveSessions({ list, indent }: { list?: Session[]; indent: number }) {
+/**
+ * One branch of the sidebar tree: a vertical guide at `x` (px) coming down
+ * from the parent row and a short tick into this row. The last child's guide
+ * stops at its tick, like └ in a file tree.
+ */
+function Branch({ x, last, center = 18, children }: { x: number; last: boolean; center?: number; children: ReactNode }) {
+  return (
+    <div className="relative">
+      {/* -2px: bridge the gap-0.5 between rows so the guide is continuous */}
+      <span aria-hidden className="pointer-events-none absolute w-px bg-gray-a500" style={{ left: x, top: -2, height: last ? center + 2 : "calc(100% + 2px)" }} />
+      <span aria-hidden className="pointer-events-none absolute h-px bg-gray-a500" style={{ left: x, top: center, width: 7 }} />
+      {children}
+    </div>
+  );
+}
+
+/** A parent's live sessions as tree branches; `more`: other children follow them. */
+function LiveSessions({ list, x, more = false }: { list?: Session[]; x: number; more?: boolean }) {
   const openSession = useUI((s) => s.openSession);
   const t = useT();
   return (
     <>
-      {list?.map((s) => (
+      {list?.map((s, i) => (
+        <Branch key={s.id} x={x} last={!more && i === list.length - 1} center={14}>
         <button
           key={s.id}
           onClick={() => openSession(s.id)}
           title={s.initialPrompt ?? s.title}
-          style={{ marginLeft: indent }}
+          style={{ marginLeft: x + 10, width: `calc(100% - ${x + 10}px)` }}
           className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-label-12 text-gray-900 hover:bg-gray-a100 hover:text-gray-1000"
         >
           <StatusDot status={s.status} className="size-1.5" />
@@ -86,6 +104,7 @@ function LiveSessions({ list, indent }: { list?: Session[]; indent: number }) {
             {s.status === "waiting" ? t("waiting") : s.status === "idle" ? t("ready") : t("working")}
           </span>
         </button>
+        </Branch>
       ))}
     </>
   );
@@ -300,7 +319,7 @@ export function Sidebar() {
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
-        <LiveSessions list={live} indent={20 + 20 * level} />
+        <LiveSessions list={live} x={pad(level) + 8} />
       </Fragment>
     );
   };
@@ -318,7 +337,7 @@ export function Sidebar() {
     return (
       <div
         key={g.id}
-        className={cn("flex flex-col gap-0.5 rounded-lg transition-colors", depth === 0 ? "mt-2" : "mt-0.5", drag?.id === g.id && "opacity-40", over === `g:${g.id}` && "bg-blue-700/10 shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
+        className={cn("flex flex-col gap-0.5 rounded-lg transition-colors", depth === 0 && "mt-2", drag?.id === g.id && "opacity-40", over === `g:${g.id}` && "bg-blue-700/10 shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
         // A group that doesn't take the item keeps the drag from reaching the groups around it.
         {...(accepts ? dropZone(`g:${g.id}`, true, () => (dragged ? moveTo(dragged, g) : draggedGroup && nest(draggedGroup, g))) : drag ? { onDragOver: (e: DragEvent) => e.stopPropagation() } : {})}
       >
@@ -381,9 +400,17 @@ export function Sidebar() {
         </ContextMenu>
         {open && (
           <>
-            <LiveSessions list={live} indent={20 + 18 * depth} />
-            {subs.map((x) => groupBlock(x, depth + 1))}
-            {list.map((p) => projectRow(p, depth + 1))}
+            <LiveSessions list={live} x={pad(depth) + 6} more={subs.length + list.length > 0} />
+            {subs.map((x, i) => (
+              <Branch key={x.id} x={pad(depth) + 6} last={i === subs.length - 1 && list.length === 0}>
+                {groupBlock(x, depth + 1)}
+              </Branch>
+            ))}
+            {list.map((p, i) => (
+              <Branch key={p.id} x={pad(depth) + 6} last={i === list.length - 1}>
+                {projectRow(p, depth + 1)}
+              </Branch>
+            ))}
             {list.length === 0 && subs.length === 0 && (
               <div className="py-1 text-label-12 text-gray-700" style={{ paddingLeft: pad(depth) + 26 }}>
                 {t("Empty: right-click → Edit group")}
