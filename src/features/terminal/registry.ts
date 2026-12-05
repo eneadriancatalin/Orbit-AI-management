@@ -90,12 +90,25 @@ function smoothWheel(term: Terminal, host: HTMLElement) {
   const rowH = () => (screen()?.clientHeight || 0) / term.rows || 16;
   const maxPx = () => term.buffer.active.baseY * rowH();
 
+  // The row xterm has actually drawn at the top. xterm draws a frame after
+  // scrollToLine, so the offset is measured from what is on screen, not from
+  // the row just asked for; otherwise the text jumps a row at each boundary.
+  let drawn = term.buffer.active.viewportY;
+  const offset = () => {
+    const el = screen();
+    if (!el) return;
+    const off = pos - drawn * rowH();
+    el.style.transform = Math.abs(off) > 0.5 && (frame || pos !== target) ? `translateY(${-off}px)` : "";
+  };
+  term.onRender(() => {
+    drawn = term.buffer.active.viewportY;
+    offset();
+  });
   const apply = () => {
     const h = rowH();
     const line = Math.min(Math.floor(pos / h + 1e-4), term.buffer.active.baseY);
     if (term.buffer.active.viewportY !== line) term.scrollToLine(line);
-    const el = screen();
-    if (el) el.style.transform = pos - line * h > 0.5 ? `translateY(${-(pos - line * h)}px)` : "";
+    offset();
   };
   const step = (now: number) => {
     const dt = Math.min(48, now - (last || now));
