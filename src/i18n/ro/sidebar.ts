@@ -37,7 +37,6 @@ const ro: Record<string, string> = {
   "New group…": "Grup nou…",
   "Drop here to remove from the group": "Plasează aici pentru a scoate din grup",
   "Drop to start a new group": "Plasează aici pentru un grup nou",
-  "Drag a project onto a group to add it": "Trage un proiect pe un grup ca să-l adaugi",
   "Add project": "Adaugă proiect",
   Settings: "Setări",
 

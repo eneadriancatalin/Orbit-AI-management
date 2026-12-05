@@ -12,7 +12,6 @@ import {
   GitBranch,
   History,
   Layers,
-  Lightbulb,
   Pencil,
   Play,
   Plus,
@@ -400,12 +399,6 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
           </div>
         )}
 
-        <div className="flex items-start gap-2 rounded-lg bg-gray-a100 px-3 py-2.5 text-label-12 text-gray-900">
-          <Lightbulb className="mt-px size-3.5 shrink-0 text-amber-900" />
-          <span>
-            {t("Ctrl+Tab switches between sessions. Right-click a project for Rename. Drag projects onto a group to add them.")}
-          </span>
-        </div>
       </div>
     </div>
   );

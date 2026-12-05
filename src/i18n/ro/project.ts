@@ -39,8 +39,6 @@ const ro: Record<string, string> = {
   "Delete saved prompt": "Șterge promptul salvat",
   Ideas: "Idei",
   "Earlier sessions": "Sesiuni anterioare",
-  "Ctrl+Tab switches between sessions. Right-click a project for Rename. Drag projects onto a group to add them.":
-    "Ctrl+Tab trece de la o sesiune la alta. Click dreapta pe un proiect ca să-l redenumești. Trage proiectele peste un grup ca să le adaugi.",
 
   // Ideas
   "Explain how this project is structured": "Explică-mi cum e structurat proiectul",

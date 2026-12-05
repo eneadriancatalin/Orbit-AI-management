@@ -383,7 +383,6 @@ export function Sidebar() {
           {ungrouped.map((p) => projectRow(p, false))}
           {dragged?.groupId && ungrouped.length === 0 && <div className="flex h-9 items-center px-2.5 text-label-12 text-gray-800">{t("Drop here to remove from the group")}</div>}
         </div>
-        {groups.length > 0 && ungrouped.length > 0 && !dragged && <div className="px-2.5 py-1 text-label-12 text-gray-800">{t("Drag a project onto a group to add it")}</div>}
         {groups.map(groupBlock)}
         {dragged && (
           <div
