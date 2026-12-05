@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronRight, FolderOpen, Layers, LogOut, Pencil, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
@@ -105,6 +105,47 @@ export function Sidebar() {
   const currentId = useCurrentProjectId();
   const currentGroup = useCurrentGroupId();
 
+  // Drag & drop: drag a project onto a group to move it there, onto another
+  // ungrouped project to make a new group with both, or out to ungroup it.
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const dragged = dragId ? projects.find((p) => p.id === dragId) : undefined;
+  const endDrag = () => {
+    setDragId(null);
+    setOver(null);
+  };
+  const dropZone = (key: string, accepts: boolean, onDrop: (p: Project) => void) =>
+    accepts && dragged
+      ? {
+          onDragOver: (e: DragEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
+            if (over !== key) setOver(key);
+          },
+          onDragLeave: (e: DragEvent) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === key ? null : o));
+          },
+          onDrop: (e: DragEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const p = dragged;
+            endDrag();
+            onDrop(p);
+          },
+        }
+      : {};
+  const moveTo = (p: Project, g: Group | null) => {
+    void useWorkspace
+      .getState()
+      .setProjectGroup(p.id, g?.id ?? null)
+      .then(() => {
+        if (g && collapsed[g.id]) toggleGroupCollapsed(g.id);
+        toast.success(g ? `${p.name} → ${g.name}` : `${p.name} is no longer in a group`);
+      })
+      .catch(err);
+  };
+
   // Live sessions: per project (own agents) and per group (group agents).
   const { byProject, byGroup } = useMemo(() => {
     const byProject: Record<string, Session[]> = {};
@@ -167,7 +208,17 @@ export function Sidebar() {
       <Fragment key={p.id}>
         <ContextMenu>
           <ContextMenuTrigger asChild>
-            <div>
+            <div
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", p.name);
+                setDragId(p.id);
+              }}
+              onDragEnd={endDrag}
+              className={cn("rounded-md", dragId === p.id && "opacity-40", over === `p:${p.id}` && "shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
+              {...dropZone(`p:${p.id}`, !inGroup && !!dragged && dragged.id !== p.id && !dragged.groupId, (d) => openGroupDialog({ preselect: [p.id, d.id] }))}
+            >
               <Row active={p.id === currentId} onClick={() => navigate({ kind: "project", projectId: p.id })} title={p.exists ? p.path : `Folder not found: ${p.path}`} className={inGroup ? "pl-7" : undefined}>
                 <ProjectIcon project={p} />
                 <span className={cn("min-w-0 flex-1 truncate", !p.exists && "text-gray-700 line-through")}>{p.name}</span>
@@ -219,7 +270,11 @@ export function Sidebar() {
     const live = byGroup[g.id];
     const anyLive = [...(live ?? []), ...list.flatMap((p) => byProject[p.id] ?? [])];
     return (
-      <div key={g.id} className="mt-2 flex flex-col gap-0.5">
+      <div
+        key={g.id}
+        className={cn("mt-2 flex flex-col gap-0.5 rounded-lg transition-colors", over === `g:${g.id}` && "bg-blue-700/10 shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
+        {...dropZone(`g:${g.id}`, !!dragged && dragged.groupId !== g.id, (d) => moveTo(d, g))}
+      >
         <ContextMenu>
           <ContextMenuTrigger asChild>
             <div>
@@ -292,8 +347,25 @@ export function Sidebar() {
       </div>
 
       <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
-        {ungrouped.map((p) => projectRow(p, false))}
+        <div
+          className={cn("flex flex-col gap-0.5 rounded-lg transition-colors", dragged?.groupId && "min-h-9", over === "ungrouped" && "bg-blue-700/10 shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
+          {...dropZone("ungrouped", !!dragged?.groupId, (d) => moveTo(d, null))}
+        >
+          {ungrouped.map((p) => projectRow(p, false))}
+          {dragged?.groupId && ungrouped.length === 0 && <div className="flex h-9 items-center px-2.5 text-label-12 text-gray-800">Drop here to remove from the group</div>}
+        </div>
         {groups.map(groupBlock)}
+        {dragged && (
+          <div
+            className={cn(
+              "mt-2 flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-dashed border-gray-a600 text-label-13 text-gray-900 transition-colors",
+              over === "new" && "border-blue-700 bg-blue-700/10 text-gray-1000",
+            )}
+            {...dropZone("new", true, (d) => openGroupDialog({ preselect: [d.id] }))}
+          >
+            <Layers className="size-4" /> Drop to start a new group
+          </div>
+        )}
         <button onClick={addProjectFlow} className="mt-2 flex h-9 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-label-14 text-gray-800 hover:bg-gray-a100 hover:text-gray-1000">
           <Plus className="size-4" /> Add project
         </button>
