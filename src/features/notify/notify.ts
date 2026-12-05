@@ -1,0 +1,83 @@
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import type { Session } from "@/types/domain";
+import { runtime } from "@/services/backend";
+import { useSettings } from "@/store/settings";
+import { useUI } from "@/store/ui";
+import { useWorkspace } from "@/store/workspace";
+
+/** The session the last notification was about, so focusing ORBIT can open it. */
+let pending: { sessionId: string; at: number } | null = null;
+
+/** Two soft rising tones (waiting) or one lower tone (finished). Generated, no audio files. */
+function chime(kind: "waiting" | "finished") {
+  try {
+    const ctx = new AudioContext();
+    const notes = kind === "waiting" ? [660, 880] : [523];
+    notes.forEach((f, i) => {
+      const t = ctx.currentTime + i * 0.14;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.4);
+    });
+    setTimeout(() => void ctx.close(), 1200);
+  } catch {
+    /* audio unavailable */
+  }
+}
+
+async function desktop(title: string, body: string) {
+  if (!runtime.isDesktop) return;
+  try {
+    let ok = await isPermissionGranted();
+    if (!ok) ok = (await requestPermission()) === "granted";
+    if (ok) sendNotification({ title, body });
+  } catch {
+    /* notifications unavailable */
+  }
+}
+
+/** Is this session on screen right now (ORBIT focused and its project or group open)? */
+function onScreen(s: Session) {
+  if (!document.hasFocus()) return false;
+  const r = useUI.getState().route;
+  if (r.kind === "session") return r.sessionId === s.id;
+  if (r.kind === "project") return !s.groupId && r.projectId === s.projectId;
+  if (r.kind === "group") return r.groupId === s.groupId;
+  return false;
+}
+
+/** Called for every session update: tells the user when an agent needs them or ends. */
+export function notifyTransition(prev: Session | undefined, next: Session) {
+  if (!prev || prev.status === next.status) return;
+  const waiting = prev.status === "running" && next.status === "waiting";
+  const finished = (prev.status === "running" || prev.status === "waiting") && (next.status === "completed" || next.status === "error");
+  if (!waiting && !finished) return;
+  if (onScreen(next)) return;
+
+  const { values } = useSettings.getState();
+  const ws = useWorkspace.getState();
+  const where = next.groupId ? ws.groups.find((g) => g.id === next.groupId)?.name : ws.projects.find((p) => p.id === next.projectId)?.name;
+  if (values["notify.sound"]) chime(waiting ? "waiting" : "finished");
+  if (values["notify.desktop"] && !document.hasFocus()) {
+    pending = { sessionId: next.id, at: Date.now() };
+    const title = `${where ?? "ORBIT"}: ${waiting ? "the agent is waiting for you" : next.status === "error" ? "the agent stopped with an error" : "the agent finished"}`;
+    void desktop(title, next.title);
+  }
+}
+
+/** When ORBIT comes to the front soon after a notification, show that session. */
+export function installFocusHandler() {
+  const onFocus = () => {
+    if (pending && Date.now() - pending.at < 2 * 60_000) useUI.getState().openSession(pending.sessionId);
+    pending = null;
+  };
+  window.addEventListener("focus", onFocus);
+  return () => window.removeEventListener("focus", onFocus);
+}

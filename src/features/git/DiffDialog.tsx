@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { FileDiff as FileDiffIcon, RefreshCw, X, GitBranch } from "lucide-react";
+import { FileDiff as FileDiffIcon, GitCommitHorizontal, RefreshCw, X, GitBranch } from "lucide-react";
+import { toast } from "sonner";
 import type { ChangedFile, FileDiff } from "@/types/domain";
 import { api } from "@/services/backend";
 import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
 import { cn } from "@/lib/cn";
-import { IconButton, Spinner } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/primitives";
+import { Button, IconButton, Spinner } from "@/components/ui/button";
+import { EmptyState, Input } from "@/components/ui/primitives";
 
 const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
   M: { label: "M", cls: "text-amber-900" },
@@ -127,6 +128,31 @@ export function DiffDialog() {
     };
   }, [sessionId, active]);
 
+  const [message, setMessage] = useState("");
+  const [committing, setCommitting] = useState(false);
+  useEffect(() => setMessage(""), [sessionId]);
+  const commit = async () => {
+    if (!sessionId || !files?.length || !message.trim()) return;
+    const ok = await useUI.getState().ask({
+      title: `Commit ${files.length} file${files.length > 1 ? "s" : ""}${session?.gitBranch ? ` to ${session.gitBranch}` : ""}?`,
+      description: `Every change shown here is staged and committed with “${message.trim().split("\n")[0].slice(0, 80)}”. Nothing is pushed.`,
+      confirmLabel: "Commit",
+    });
+    if (!ok) return;
+    setCommitting(true);
+    try {
+      const hash = await api.gitCommit(sessionId, message.trim());
+      toast.success(`Committed ${hash}`, { description: "Not pushed. Push from your Git tool when you're ready." });
+      setMessage("");
+      void loadFiles();
+      void useWorkspace.getState().refreshProjects();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCommitting(false);
+    }
+  };
+
   const totals = (files ?? []).reduce((t, f) => ({ a: t.a + f.additions, d: t.d + f.deletions }), { a: 0, d: 0 });
 
   return (
@@ -186,8 +212,20 @@ export function DiffDialog() {
               {loadingDiff ? <div className="flex justify-center py-10"><Spinner /></div> : diff ? <DiffBody diff={diff} /> : null}
             </div>
           </div>
-          <div className="shrink-0 border-t border-gray-a400 bg-bg-200 px-5 py-2.5 text-label-12 text-gray-900">
-            Read-only review. ORBIT never merges, commits or overwrites changes on its own.
+          <div className="flex shrink-0 items-center gap-3 border-t border-gray-a400 bg-bg-200 px-5 py-2.5">
+            <span className="shrink-0 text-label-12 text-gray-900">ORBIT never commits, merges or pushes on its own.</span>
+            <Input
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && void commit()}
+              placeholder="Commit message…"
+              maxLength={5000}
+              wrapperClassName="flex-1"
+              disabled={!files?.length}
+            />
+            <Button variant="primary" loading={committing} disabled={!files?.length || !message.trim()} prefix={<GitCommitHorizontal className="size-4" />} onClick={() => void commit()}>
+              Commit {files?.length ? `${files.length} file${files.length > 1 ? "s" : ""}` : ""}
+            </Button>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

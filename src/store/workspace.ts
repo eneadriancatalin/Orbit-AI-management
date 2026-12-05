@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Agent, AppInfo, Group, Project, Session, SessionEvent, SessionStatus, StartSessionInput, Worktree } from "@/types/domain";
 import { api, on, pickFolder, runtime, type DataSource } from "@/services/backend";
+import { notifyTransition } from "@/features/notify/notify";
 
 interface WorkspaceState {
   loaded: boolean;
@@ -180,7 +181,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, title } : x)) }));
   },
 
-  upsertSession: (s) => set((st) => ({ sessions: upsert(st.sessions, s) })),
+  upsertSession: (s) => {
+    const prev = get().sessions.find((x) => x.id === s.id);
+    set((st) => ({ sessions: upsert(st.sessions, s) }));
+    notifyTransition(prev, s);
+  },
 }));
 
 /* ---------- selectors / derived helpers ---------- */

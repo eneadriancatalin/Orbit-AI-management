@@ -126,6 +126,126 @@ pub async fn open_folder(state: State<'_, AppState>, project_id: Option<String>,
     procutil::open_folder(Path::new(&path)).map_err(AppError::from)
 }
 
+/// Commit every change in a session's folder (project or worktree) with the
+/// user's message. The UI asks for confirmation first; ORBIT never pushes.
+#[tauri::command]
+pub async fn git_commit(state: State<'_, AppState>, session_id: String, message: String) -> AppResult<String> {
+    let msg = message.trim();
+    if msg.is_empty() || msg.chars().count() > 5000 {
+        return Err(AppError::Invalid("Write a commit message (up to 5000 characters).".into()));
+    }
+    let path = { db::get_session(&state.db.lock().unwrap(), &session_id)?.working_directory };
+    let dir = Path::new(&path);
+    if !git::is_repo(dir) {
+        return Err(AppError::Invalid("This project is not a Git repository.".into()));
+    }
+    git::commit_all(dir, msg)
+}
+
+#[tauri::command]
+pub async fn open_in_editor(state: State<'_, AppState>, project_id: String) -> AppResult<()> {
+    let path = { db::get_project(&state.db.lock().unwrap(), &project_id)?.path };
+    let exe = procutil::vscode_exe().ok_or_else(|| AppError::Invalid("VS Code was not found on this computer.".into()))?;
+    procutil::hidden_command(exe).arg(&path).spawn().map(|_| ()).map_err(AppError::from)
+}
+
+/// Only plain http(s) addresses with a host, no spaces or quotes.
+fn valid_url(url: &str) -> bool {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+    match rest {
+        Some(r) => {
+            let host = r.split(['/', ':', '?', '#']).next().unwrap_or("");
+            !host.is_empty()
+                && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+                && url.len() <= 2048
+                && !url.chars().any(|c| c.is_whitespace() || c.is_control() || "\"'<>`^{}|\\".contains(c))
+        }
+        None => false,
+    }
+}
+
+#[tauri::command]
+pub async fn open_url(url: String) -> AppResult<()> {
+    if !valid_url(&url) {
+        return Err(AppError::Invalid("Only http(s) addresses can be opened.".into()));
+    }
+    procutil::open_url(&url).map_err(AppError::from)
+}
+
+#[derive(Serialize)]
+pub struct SiteLink {
+    pub label: String,
+    pub url: String,
+}
+
+/// Addresses for "Open website": local dev servers the project's running
+/// agents printed (localhost:PORT), and the domain in the project's name.
+#[tauri::command]
+pub async fn project_links(state: State<'_, AppState>, project_id: String) -> AppResult<Vec<SiteLink>> {
+    let (project, sessions) = {
+        let db = state.db.lock().unwrap();
+        (db::get_project(&db, &project_id)?, db::list_sessions(&db)?)
+    };
+    let mut links: Vec<SiteLink> = Vec::new();
+    for s in sessions.iter().filter(|s| s.project_id == project_id) {
+        if let Some((tail, _)) = state.pm.snapshot(&s.id) {
+            for url in local_urls(&tail) {
+                if !links.iter().any(|l| l.url == url) {
+                    links.push(SiteLink { label: url.trim_start_matches("http://").to_string(), url });
+                }
+            }
+        }
+    }
+    if let Some(domain) = domain_in(&project.name) {
+        links.push(SiteLink { label: domain.clone(), url: format!("https://{domain}") });
+    }
+    Ok(links)
+}
+
+fn local_urls(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for host in ["http://localhost:", "http://127.0.0.1:"] {
+        let mut from = 0;
+        while let Some(i) = text[from..].find(host) {
+            let start = from + i;
+            let port: String = text[start + host.len()..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !port.is_empty() && port.len() <= 5 {
+                let url = format!("http://localhost:{port}");
+                if !out.contains(&url) {
+                    out.push(url);
+                }
+            }
+            from = start + host.len();
+        }
+    }
+    out.into_iter().rev().take(3).collect()
+}
+
+/// "ARC - multimetre.ro" → "multimetre.ro"
+fn domain_in(name: &str) -> Option<String> {
+    name.split(|c: char| c.is_whitespace())
+        .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()).to_ascii_lowercase())
+        .find(|w| {
+            let parts: Vec<&str> = w.split('.').collect();
+            parts.len() >= 2 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) && parts.last().map(|t| t.len() >= 2 && t.chars().all(|c| c.is_ascii_alphabetic())).unwrap_or(false)
+        })
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+    #[test]
+    fn links() {
+        assert_eq!(domain_in("ARC - multimetre.ro").as_deref(), Some("multimetre.ro"));
+        assert_eq!(domain_in("Orbit AI management"), None);
+        assert_eq!(local_urls("ready on \x1b[1mhttp://localhost:3000\x1b[0m and http://localhost:3000/x"), vec!["http://localhost:3000"]);
+        assert!(valid_url("https://multimetre.ro"));
+        assert!(valid_url("http://localhost:3000/"));
+        assert!(!valid_url("file:///c:/x"));
+        assert!(!valid_url("https://a.ro\" & calc"));
+    }
+}
+
 /* ------------------------------ agents ------------------------------ */
 
 fn detect_all(state: &AppState) -> AppResult<Vec<AgentDto>> {
@@ -854,6 +974,9 @@ const ALLOWED_SETTINGS: &[&str] = &[
     "git.branchPrefix",
     "git.cleanup",
     "ui.lastRoute",
+    "notify.desktop",
+    "notify.sound",
+    "prompts.saved",
 ];
 
 #[tauri::command]

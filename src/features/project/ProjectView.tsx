@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Bookmark,
   ChevronDown,
+  Code2,
   Columns2,
+  Globe,
   FileDiff,
   FolderOpen,
   GitBranch,
@@ -23,6 +26,8 @@ import { useUI, type PaneLayout } from "@/store/ui";
 import { defaultTermSize, isLive, useWorkspace } from "@/store/workspace";
 import { duration, relativeTime } from "@/lib/format";
 import { useNow } from "@/lib/useNow";
+import { useSettings } from "@/store/settings";
+import { Segmented } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { api } from "@/services/backend";
 import { StatusDot } from "@/components/ui/status";
@@ -50,17 +55,17 @@ export async function quickStart(project: Project, prompt = "", agentId?: string
 }
 
 /** Start an agent for a project or a group (one agent across all the group's folders). */
-export async function startIn(scope: Scope, prompt = "", agentId?: string, pickConversation = false) {
+export async function startIn(scope: Scope, prompt = "", agentId?: string, pickConversation = false, open = true): Promise<boolean> {
   const { agents, sessions, startSession } = useWorkspace.getState();
   const agent = agentId ? agents.find((a) => a.id === agentId) : defaultAgent(agents);
   if (!agent || agent.installState !== "installed") {
     toast.error("No agent is installed", { description: "Install Claude Code (or another CLI), then re-scan in Settings → Agents." });
     useUI.getState().navigate({ kind: "settings", section: "agents" });
-    return;
+    return false;
   }
   if (scope.kind === "group" && scope.members.length === 0) {
     toast.error("This group has no projects yet", { description: "Right-click the group → Edit group to add some." });
-    return;
+    return false;
   }
   const n = sessions.filter((s) => inScope(scope, s)).length + 1;
   const firstLine = prompt.trim().split("\n")[0];
@@ -75,9 +80,21 @@ export async function startIn(scope: Scope, prompt = "", agentId?: string, pickC
       useWorktree: false,
       ...defaultTermSize(),
     });
-    useUI.getState().openSession(s.id);
+    if (open) useUI.getState().openSession(s.id);
+    return true;
   } catch (e) {
     err(e);
+    return false;
+  }
+}
+
+/** Same task, one separate agent in each project of a group (in parallel). */
+async function startEach(members: Project[], prompt: string, agentId?: string) {
+  let ok = 0;
+  for (const p of members) if (await startIn({ kind: "project", project: p }, prompt, agentId, false, false)) ok++;
+  if (ok) {
+    toast.success(`Started ${ok} agent${ok > 1 ? "s" : ""}, one per project`, { description: "Follow them on the Dashboard or under each project in the sidebar." });
+    useUI.getState().navigate({ kind: "dashboard" });
   }
 }
 
@@ -159,10 +176,27 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
   const now = useNow(30_000);
   const agent = installed.find((a) => a.id === agentId) ?? installed[0];
   const group = scope.kind === "group";
+  const [each, setEach] = useState(false);
+  const key = scope.kind === "project" ? scope.project.id : `group:${scope.group.id}`;
+  const saved = useSettings((s) => s.values["prompts.saved"]);
+  const mySaved = saved.filter((p) => p.scope === "all" || p.scope === key);
+  const savePrompt = (forAll: boolean) => {
+    const text = prompt.trim();
+    if (!text || saved.some((p) => p.text === text && p.scope === (forAll ? "all" : key))) return;
+    void useSettings
+      .getState()
+      .set("prompts.saved", [...saved, { id: crypto.randomUUID(), text, scope: forAll ? "all" : key }])
+      .then(() => toast.success("Prompt saved"))
+      .catch(err);
+  };
+  const removePrompt = (id: string) => void useSettings.getState().set("prompts.saved", saved.filter((p) => p.id !== id)).catch(err);
 
   const start = async (text = prompt) => {
     setBusy(true);
-    await startIn(scope, text, agent?.id);
+    if (scope.kind === "group" && each) {
+      if (!text.trim()) toast.error("Write the task first: each project gets its own agent with it.");
+      else await startEach(scope.members, text, agent?.id);
+    } else await startIn(scope, text, agent?.id);
     setBusy(false);
   };
   const pick = async () => {
@@ -231,6 +265,23 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
               <span className="px-1 text-label-13 text-gray-900">{agent ? agent.name : "No agent installed"}</span>
             )}
             <div className="flex items-center gap-2">
+              <Menu>
+                <Tooltip content="Save this prompt">
+                  <MenuTrigger asChild>
+                    <IconButton disabled={!prompt.trim()} aria-label="Save prompt">
+                      <Bookmark className="size-4" />
+                    </IconButton>
+                  </MenuTrigger>
+                </Tooltip>
+                <MenuContent align="end">
+                  <MenuItem icon={<Bookmark />} onSelect={() => savePrompt(false)}>
+                    Save for {scope.kind === "project" ? "this project" : "this group"}
+                  </MenuItem>
+                  <MenuItem icon={<Bookmark />} onSelect={() => savePrompt(true)}>
+                    Save for all projects
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
               {agent?.id === "claude-code" && !group && (
                 <Tooltip content="Claude's list of earlier conversations in this folder, including the ones from VS Code or a terminal">
                   <Button variant="tertiary" disabled={busy} prefix={<History className="size-3.5" />} onClick={() => void pick()}>
@@ -244,6 +295,43 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
             </div>
           </div>
         </div>
+
+        {group && (
+          <div className="-mt-3 flex items-center gap-3">
+            <Segmented<"one" | "each">
+              value={each ? "each" : "one"}
+              onChange={(v) => setEach(v === "each")}
+              options={[
+                { value: "one", label: "One agent for all", title: "A single agent that sees every project in the group" },
+                { value: "each", label: "One agent per project", title: "The same task, a separate agent in each project, in parallel" },
+              ]}
+            />
+            <span className="text-label-12 text-gray-800">
+              {each ? `${scope.members.length} agents, each in its own folder and conversation` : "One conversation across all the folders"}
+            </span>
+          </div>
+        )}
+
+        {mySaved.length > 0 && (
+          <div>
+            <div className="mb-2 flex items-center gap-1.5 text-label-13 font-medium text-gray-900">
+              <Bookmark className="size-3.5" /> Saved prompts
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {mySaved.map((p) => (
+                <span key={p.id} className="group flex max-w-full items-center rounded-lg bg-blue-700/10 shadow-[0_0_0_1px_color-mix(in_srgb,var(--ds-blue-700)_35%,transparent)]">
+                  <button onClick={() => setPrompt(p.text)} title={p.text} className="max-w-[520px] truncate py-2 pl-3 pr-1 text-left text-label-13 text-gray-1000">
+                    {p.text}
+                  </button>
+                  {p.scope === "all" && <span className="px-1 text-[10px] uppercase tracking-wide text-blue-900">all</span>}
+                  <button onClick={() => removePrompt(p.id)} aria-label="Delete saved prompt" className="mr-1 rounded p-1 text-gray-800 opacity-0 hover:bg-gray-a200 hover:text-gray-1000 group-hover:opacity-100">
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div>
           <div className="mb-2 flex items-center gap-1.5 text-label-13 font-medium text-gray-900">
@@ -417,6 +505,31 @@ function StatusBar({ scope }: { scope: Scope }) {
   );
 }
 
+/** "Open website" menu: local dev servers the agents started, and the project's domain. */
+function SiteMenu({ projectId }: { projectId: string }) {
+  const [links, setLinks] = useState<{ label: string; url: string }[] | null>(null);
+  return (
+    <Menu onOpenChange={(o) => o && void api.projectLinks(projectId).then(setLinks).catch(() => setLinks([]))}>
+      <Tooltip content="Open website">
+        <MenuTrigger asChild>
+          <IconButton aria-label="Open website">
+            <Globe className="size-4" />
+          </IconButton>
+        </MenuTrigger>
+      </Tooltip>
+      <MenuContent align="end">
+        {links === null && <div className="px-3 py-2 text-label-13 text-gray-900">Looking…</div>}
+        {links?.length === 0 && <div className="max-w-[260px] px-3 py-2 text-label-13 text-gray-900">No address found. Start the dev server from an agent (e.g. “run npm run dev”) and it shows up here.</div>}
+        {links?.map((l) => (
+          <MenuItem key={l.url} icon={<Globe />} onSelect={() => void api.openUrl(l.url).catch(err)}>
+            {l.label}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
 /** Icons of a group's projects, overlapping. */
 export function GroupIcons({ members, max = 3 }: { members: Project[]; max?: number }) {
   if (members.length === 0) return <Layers className="size-4 shrink-0" />;
@@ -486,6 +599,20 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey]);
+
+  // Ctrl+Tab / Ctrl+Shift+Tab: next / previous agent tab (also from inside a terminal).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.key !== "Tab" || tabs.length < 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const cur = tabs.findIndex((t) => t.id === layout.panes[layout.focus]);
+      const next = tabs[(cur + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
+      useUI.getState().openSession(next.id);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [tabs, layout]);
 
   if (!scope) return null;
 
@@ -592,6 +719,16 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
             <Button size="small" variant="tertiary" prefix={<FileDiff className="size-4" />} onClick={() => openDiff(focusedSession.id)}>
               Changes
             </Button>
+          )}
+          {scope.kind === "project" && (
+            <>
+              <Tooltip content="Open in VS Code">
+                <IconButton onClick={() => void api.openInEditor(scope.project.id).catch(err)} aria-label="Open in VS Code">
+                  <Code2 className="size-4" />
+                </IconButton>
+              </Tooltip>
+              <SiteMenu projectId={scope.project.id} />
+            </>
           )}
           {scope.kind === "project" ? (
             <Tooltip content="Open folder">

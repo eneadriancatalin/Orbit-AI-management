@@ -42,6 +42,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::PendingUpdate::default())
         .setup(|app| {
@@ -96,6 +97,10 @@ pub fn run() {
             commands::take_pending_open,
             commands::project_icon,
             commands::activity_intervals,
+            commands::git_commit,
+            commands::open_in_editor,
+            commands::open_url,
+            commands::project_links,
             commands::groups_list,
             commands::group_create,
             commands::group_rename,

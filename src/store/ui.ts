@@ -57,6 +57,7 @@ interface UIState {
   /** Create/edit-group dialog: `groupId` to edit, `preselect` project ids for a new one. */
   groupDialog: { groupId?: string; preselect?: string[] } | null;
   collapsedGroups: Record<string, boolean>;
+  renameProjectId: string | null;
   openGroupDialog: (d: { groupId?: string; preselect?: string[] } | null) => void;
   toggleGroupCollapsed: (id: string) => void;
 
@@ -101,6 +102,7 @@ export const useUI = create<UIState>()(
       diffSessionId: null,
       confirm: null,
       groupDialog: null,
+      renameProjectId: null,
       collapsedGroups: {},
       openGroupDialog: (groupDialog) => set({ groupDialog }),
       toggleGroupCollapsed: (id) => set((s) => ({ collapsedGroups: { ...s.collapsedGroups, [id]: !s.collapsedGroups[id] } })),

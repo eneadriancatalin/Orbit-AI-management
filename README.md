@@ -26,6 +26,10 @@ No dashboards, no accounts, no cloud. ORBIT runs the agents you already have, wi
 - **Resume anything.** When an agent ends, **Resume conversation** brings back the exact conversation (Claude Code), or continues the latest one.
 - **Your sites look like your sites.** Website projects show their favicon in the sidebar.
 - **Open from Explorer.** Right-click any folder → **Open in ORBIT**.
+- **Dashboard.** Hours your agents worked (per day and per project), and what is working, waiting for you or finished.
+- **Tells you when you're needed.** A Windows notification and a short sound when an agent waits for you or finishes while you're elsewhere.
+- **Continue from VS Code.** Pick up conversations you started in VS Code or a terminal, from Claude's own list.
+- **Saved prompts, commit, VS Code, website.** Save prompts you reuse, commit an agent's changes after review (never pushed), open the project in VS Code or its site in the browser.
 - **Updates itself.** When a new version is out, an **Update** button appears in the sidebar: one click, it installs and restarts.
 
 ## Install
@@ -46,6 +50,7 @@ ORBIT starts agents exactly like your terminal would, so usage counts against **
 | --- | --- |
 | **Add a project** | **+** in the sidebar, or right-click a folder in Explorer → *Open in ORBIT* (turn it on in Settings → General) |
 | **Start an agent** | Open a project, type the task, press **Enter** (Shift+Enter for a new line) |
+| **Same task everywhere** | In a group, choose *One agent per project*: each project gets its own agent with the same task |
 | **Make a group** | **+** → *New group…*, or right-click a project → *New group with this project…* |
 | **Group agent** | Click the group, type the task. The agent starts in the first project and can read and change all the others |
 | **Two agents side by side** | The split button in the top bar |
@@ -57,6 +62,7 @@ ORBIT starts agents exactly like your terminal would, so usage counts against **
 | --- | --- |
 | `Ctrl+1…9` | Switch project |
 | `Ctrl+N` | New agent in the current project or group |
+| `Ctrl+Tab` | Next agent tab (`Ctrl+Shift+Tab`: previous) |
 | `Ctrl+K` | Go to a project / run a command |
 | `Ctrl+F` | Search in the terminal |
 | `Ctrl+,` | Settings |

@@ -13,6 +13,16 @@ export interface OrbitSettings {
   "git.worktreeDir": string;
   "git.branchPrefix": boolean;
   "git.cleanup": "ask" | "never";
+  "notify.desktop": boolean;
+  "notify.sound": boolean;
+  "prompts.saved": SavedPrompt[];
+}
+
+/** A prompt the user saved; `scope` is "all", a project id or "group:<id>". */
+export interface SavedPrompt {
+  id: string;
+  text: string;
+  scope: string;
 }
 
 export const DEFAULT_SETTINGS: OrbitSettings = {
@@ -26,6 +36,9 @@ export const DEFAULT_SETTINGS: OrbitSettings = {
   "git.worktreeDir": "",
   "git.branchPrefix": true,
   "git.cleanup": "ask",
+  "notify.desktop": true,
+  "notify.sound": true,
+  "prompts.saved": [],
 };
 
 interface SettingsState {

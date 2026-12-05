@@ -136,6 +136,15 @@ export const api = {
   },
   setShellIntegration: (enabled: boolean) => call<ShellIntegration>("shell_integration_set", { enabled }),
 
+  /** Stage everything in the project and commit it (never pushes). Returns the short hash. */
+  gitCommit: (sessionId: string, message: string) => call<string>("git_commit", { sessionId, message }),
+  openInEditor: (projectId: string) => call<void>("open_in_editor", { projectId }),
+  openUrl: (url: string) => call<void>("open_url", { url }),
+  async projectLinks(projectId: string): Promise<{ label: string; url: string }[]> {
+    if (!runtime.isDesktop) return [{ label: "localhost:3000", url: "http://localhost:3000" }];
+    return call("project_links", { projectId });
+  },
+
   /** A newer signed release, or null when ORBIT is up to date. */
   async updateCheck(): Promise<UpdateInfo | null> {
     if (!runtime.isDesktop) return null;

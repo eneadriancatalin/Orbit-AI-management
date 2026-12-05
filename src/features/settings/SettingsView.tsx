@@ -202,6 +202,16 @@ function General() {
           </Button>
         </div>
       </SettingCard>
+      <SettingCard title="Notifications" description="When ORBIT is in the background (or you're on another project) and an agent needs you or finishes.">
+        <div className="flex flex-col gap-4">
+          <Field label="Windows notification" hint="Clicking ORBIT right after a notification opens that session.">
+            <Toggle checked={values["notify.desktop"]} onChange={(v) => void save("notify.desktop", v)} />
+          </Field>
+          <Field label="Sound" hint="A short chime: two notes when an agent waits for you, one when it finishes.">
+            <Toggle checked={values["notify.sound"]} onChange={(v) => void save("notify.sound", v)} />
+          </Field>
+        </div>
+      </SettingCard>
       <ExplorerIntegration />
     </>
   );
@@ -598,6 +608,7 @@ function GitSettings() {
 const SHORTCUTS: [string, string[]][] = [
   ["Switch to project 1…9", [modKey, "1…9"]],
   ["New agent in the current project", [modKey, "N"]],
+  ["Next / previous agent tab", [modKey, "Tab"]],
   ["Go to a project / run a command", [modKey, "K"]],
   ["Search in terminal", [modKey, "F"]],
   ["Settings", [modKey, ","]],

@@ -41,3 +41,32 @@ pub fn open_folder(path: &Path) -> std::io::Result<()> {
     let program = "xdg-open";
     hidden_command(program).arg(path).spawn().map(|_| ())
 }
+
+/// Open an http(s) URL in the default browser.
+pub fn open_url(url: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return hidden_command("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn().map(|_| ());
+    #[cfg(target_os = "macos")]
+    return hidden_command("open").arg(url).spawn().map(|_| ());
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return hidden_command("xdg-open").arg(url).spawn().map(|_| ());
+}
+
+/// VS Code's own executable (Code.exe), found next to the `code` launcher on
+/// PATH or in its default install folders. Launched directly, never via cmd.
+pub fn vscode_exe() -> Option<std::path::PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(launcher) = which::which("code") {
+        // …\Microsoft VS Code\bin\code(.cmd) → …\Microsoft VS Code\Code.exe
+        if let Some(root) = launcher.parent().and_then(|p| p.parent()) {
+            candidates.push(root.join("Code.exe"));
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        candidates.push(Path::new(&local).join("Programs").join("Microsoft VS Code").join("Code.exe"));
+    }
+    if let Some(pf) = std::env::var_os("ProgramFiles") {
+        candidates.push(Path::new(&pf).join("Microsoft VS Code").join("Code.exe"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}

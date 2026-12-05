@@ -236,3 +236,14 @@ pub fn worktree_remove(repo: &Path, path: &Path, force: bool) -> AppResult<()> {
     }
     Ok(())
 }
+
+/// Stage everything and commit it with the user's message. Never pushes.
+/// Returns the new commit's short hash.
+pub fn commit_all(dir: &Path, message: &str) -> AppResult<String> {
+    git(dir, &["add", "-A"])?;
+    if git(dir, &["diff", "--cached", "--quiet"]).is_ok() {
+        return Err(AppError::Git("There is nothing to commit.".into()));
+    }
+    git(dir, &["commit", "-m", message])?;
+    Ok(git(dir, &["rev-parse", "--short", "HEAD"])?.trim().to_string())
+}

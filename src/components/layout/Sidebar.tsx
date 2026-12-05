@@ -244,6 +244,9 @@ export function Sidebar() {
             <ContextMenuItem icon={<FolderOpen />} onSelect={() => void api.openFolder({ projectId: p.id }).catch(err)}>
               Open folder
             </ContextMenuItem>
+            <ContextMenuItem icon={<Pencil />} onSelect={() => useUI.setState({ renameProjectId: p.id })}>
+              Rename…
+            </ContextMenuItem>
             <ContextMenuItem icon={<Pin />} onSelect={() => void useWorkspace.getState().updateProject(p.id, { pinned: !p.pinned }).catch(err)}>
               {p.pinned ? "Unpin" : "Pin to top"}
             </ContextMenuItem>

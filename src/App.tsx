@@ -5,7 +5,9 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
 import { GroupDialog } from "@/features/project/GroupDialog";
+import { RenameDialog } from "@/features/project/RenameDialog";
 import { DashboardView } from "@/features/dashboard/DashboardView";
+import { installFocusHandler } from "@/features/notify/notify";
 import { ProjectView } from "@/features/project/ProjectView";
 import { addProjectFlow } from "@/components/layout/Sidebar";
 import { OrbitMark } from "@/components/brand/Logo";
@@ -127,12 +129,12 @@ function useStartup() {
   const loadSettings = useSettings((s) => s.load);
   useEffect(() => {
     let disposed = false;
-    const unsubs: Array<() => void> = [];
+    const unsubs: Array<() => void> = [installFocusHandler()];
     void (async () => {
       await Promise.all([load(), loadSettings()]);
       if (disposed) return;
       if (useSettings.getState().values["general.startup"] === "dashboard") {
-        useUI.setState({ route: { kind: "sessions", filter: "all" }, openTerminals: [] });
+        useUI.setState({ route: { kind: "dashboard" }, openTerminals: [] });
       }
       // A live route to a session that no longer exists falls back to the dashboard.
       const r = useUI.getState().route;
@@ -173,6 +175,7 @@ export function App() {
       <DiffDialog />
       <ConfirmDialog />
       <GroupDialog />
+      <RenameDialog />
       <Toaster
         theme={theme === "light" ? "light" : "dark"}
         position="bottom-right"
