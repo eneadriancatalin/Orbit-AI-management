@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/components/ui/overlays";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
+import { GroupDialog } from "@/features/project/GroupDialog";
 import { ProjectView } from "@/features/project/ProjectView";
 import { addProjectFlow } from "@/components/layout/Sidebar";
 import { OrbitMark } from "@/components/brand/Logo";
@@ -89,18 +90,22 @@ function MainContent() {
   const route = useUI((s) => s.route);
   const sessions = useWorkspace((s) => s.sessions);
   const projects = useWorkspace((s) => s.projects);
+  const groups = useWorkspace((s) => s.groups);
   const loaded = useWorkspace((s) => s.loaded);
   const lastTab = useUI((s) => s.lastTab);
   if (!loaded) return null;
   if (route.kind === "settings") return <SettingsView section={route.section} />;
   if (route.kind === "project" && projects.some((p) => p.id === route.projectId)) return <ProjectView key={route.projectId} projectId={route.projectId} fresh={route.fresh} />;
+  if (route.kind === "group" && groups.some((g) => g.id === route.groupId)) return <ProjectView key={`g:${route.groupId}`} groupId={route.groupId} fresh={route.fresh} />;
   if (route.kind === "session") {
     const s = sessions.find((x) => x.id === route.sessionId);
+    if (s?.groupId && groups.some((g) => g.id === s.groupId)) return <ProjectView key={`g:${s.groupId}`} groupId={s.groupId} sessionId={s.id} />;
     if (s) return <ProjectView key={s.projectId} projectId={s.projectId} sessionId={s.id} />;
   }
   // Anything else lands on the most recently used project, or the welcome screen.
   if (!projects.length) return <Welcome />;
   const recent = [...sessions].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))[0];
+  if (recent?.groupId && groups.some((g) => g.id === recent.groupId)) return <ProjectView key={`g:${recent.groupId}`} groupId={recent.groupId} />;
   const target = (recent && projects.find((p) => p.id === recent.projectId)) ?? projects.find((p) => lastTab[p.id]) ?? projects[0];
   return <ProjectView key={target.id} projectId={target.id} />;
 }
@@ -165,6 +170,7 @@ export function App() {
       <NewSessionDialog />
       <DiffDialog />
       <ConfirmDialog />
+      <GroupDialog />
       <Toaster
         theme={theme === "light" ? "light" : "dark"}
         position="bottom-right"

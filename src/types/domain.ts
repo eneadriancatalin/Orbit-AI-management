@@ -63,6 +63,15 @@ export interface Project {
   git: GitStatusSummary;
   createdAt: string;
   updatedAt: string;
+  /** The group this project belongs to, if any. */
+  groupId?: string | null;
+}
+
+/** A named set of projects; a group agent works across all of them. */
+export interface Group {
+  id: string;
+  name: string;
+  createdAt: string;
 }
 
 export interface ChangedFile {
@@ -82,6 +91,8 @@ export interface FileDiff {
 export interface Session {
   id: string;
   projectId: string;
+  /** Set for a group agent (it can see every project in the group). */
+  groupId?: string | null;
   agentId: string;
   title: string;
   status: SessionStatus;
@@ -143,6 +154,7 @@ export interface AppInfo {
 
 export interface StartSessionInput {
   projectId: string;
+  groupId?: string;
   agentId: string;
   title: string;
   prompt?: string;

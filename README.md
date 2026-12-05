@@ -1,70 +1,125 @@
-# ORBIT
+<p align="center">
+  <img src="docs/banner.png" alt="ORBIT: One workspace. Every agent. Total control." width="100%">
+</p>
 
-**One workspace. Every agent. Total control.**
+<p align="center">
+  <a href="https://github.com/eneadriancatalin/Orbit-AI-management/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0070f3?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-24c8db?style=for-the-badge&logo=tauri&logoColor=white">
+  <img alt="Local-first" src="https://img.shields.io/badge/local--first-no%20cloud-111?style=for-the-badge">
+</p>
 
-ORBIT is a simple, local-first desktop app for running AI coding agents (Claude Code, Codex CLI, Gemini CLI, OpenCode, custom CLIs) across several projects. Pick a project on the left, start an agent with one click, and switch between projects without losing running terminals.
+**ORBIT** is a small, fast desktop app for working with AI coding agents (Claude Code, Codex CLI, Gemini CLI, OpenCode or any CLI you add) across all your projects. Pick a project on the left, tell the agent what to do, and jump between projects without losing a single running terminal.
 
-Built with Tauri 2 (Rust), React, TypeScript, Vite, Tailwind CSS v4 and Zustand, styled with the Vercel Geist design language.
+No dashboards, no accounts, no cloud. ORBIT runs the agents you already have, with the logins you already use.
+
+<p align="center">
+  <img src="docs/screenshot-group.png" alt="A group of three sites with a group agent and a second pane side by side" width="100%">
+</p>
+
+## Why ORBIT
+
+- **Project-first.** Every project gets its own tabs, its own layout and its own history. `Ctrl+1…9` switches between them instantly.
+- **Groups of projects.** Put related projects in a group (e.g. all your satellite sites) and give one agent a task across all of them: *“check that all these sites have the same structure”*, *“apply the same fix everywhere”*.
+- **Side by side.** Split the view to watch two agents at once. The split is remembered per project, so every project opens the way you left it.
+- **Knows when you're needed.** A green dot means an agent is working, amber means it is waiting for you. You see it in the sidebar without opening anything.
+- **Resume anything.** When an agent ends, **Resume conversation** brings back the exact conversation (Claude Code), or continues the latest one.
+- **Your sites look like your sites.** Website projects show their favicon in the sidebar.
+- **Open from Explorer.** Right-click any folder → **Open in ORBIT**.
+- **Updates itself.** When a new version is out, an **Update** button appears in the sidebar: one click, it installs and restarts.
+
+## Install
+
+1. Download **`ORBIT_x.y.z_x64-setup.exe`** from the [latest release](https://github.com/eneadriancatalin/Orbit-AI-management/releases/latest) and run it.
+2. Windows may say *“Windows protected your PC”* (the installer is not code-signed yet): click **More info → Run anyway**.
+3. Make sure at least one agent CLI is installed and logged in, e.g. Claude Code:
+   ```bash
+   npm install -g @anthropic-ai/claude-code
+   claude            # log in once
+   ```
+
+ORBIT starts agents exactly like your terminal would, so usage counts against **your own** plan or account, the same as in VS Code or a terminal.
 
 ## Using it
 
-- **Projects** live in the left sidebar. Add one with **+**, or right-click a folder in Explorer → **Open in ORBIT** (enable it in Settings → General).
-- A coloured dot shows when an agent is **working** (green) or **waiting for you** (amber).
-- Website projects show their **favicon** (Next.js `app/icon.*`, `public/favicon.*`, `static/`, …).
-- **Start** an agent from the project panel, optionally with a task. Each agent gets a terminal tab.
-- When an agent ends, **Resume conversation** picks up the exact conversation (Claude Code) or continues the latest one.
-- **Changes** shows the Git diff of the project. ORBIT never commits, merges or deletes anything without asking.
+| | |
+| --- | --- |
+| **Add a project** | **+** in the sidebar, or right-click a folder in Explorer → *Open in ORBIT* (turn it on in Settings → General) |
+| **Start an agent** | Open a project, type the task, press **Enter** (Shift+Enter for a new line) |
+| **Make a group** | **+** → *New group…*, or right-click a project → *New group with this project…* |
+| **Group agent** | Click the group, type the task. The agent starts in the first project and can read and change all the others |
+| **Two agents side by side** | The split button in the top bar |
+| **See what changed** | **Changes** shows the Git diff. ORBIT never commits, merges or deletes on its own |
+
+### Shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+1…9 | Switch project |
-| Ctrl+N | New agent in the current project |
-| Ctrl+K | Go to a project / run a command |
-| Ctrl+F | Search in the terminal |
-| Ctrl+, | Settings |
+| `Ctrl+1…9` | Switch project |
+| `Ctrl+N` | New agent in the current project or group |
+| `Ctrl+K` | Go to a project / run a command |
+| `Ctrl+F` | Search in the terminal |
+| `Ctrl+,` | Settings |
 
-## Requirements (Windows)
+## Privacy and safety
 
-- Node.js 20+
-- Rust (stable, MSVC toolchain): `winget install Rustlang.Rustup`
-- Visual Studio 2022 Build Tools with the C++ workload
-- WebView2 runtime (preinstalled on Windows 11)
+- **Everything stays on your machine.** Projects, sessions and terminal history live in a local SQLite database (`%APPDATA%\dev.orbit.desktop`). Nothing is sent anywhere by ORBIT.
+- **No hidden shell.** The UI cannot run commands. Every action is a fixed, validated function in the Rust backend, and agents are started as programs (never through a shell with pasted text).
+- **Agents ask, ORBIT doesn't override.** Trust and permission prompts from the agents (e.g. Claude asking before it works in a new folder) are shown to you as they are.
+- **Nothing destructive without asking.** Stopping an agent, removing a project or deleting a worktree always asks first. Your files are never touched by ORBIT itself.
+- **Signed updates.** Every update is signed; the app refuses any installer that isn't.
 
-## Develop
+## For developers
+
+<details>
+<summary><b>Build from source</b></summary>
+
+Requirements (Windows): Node.js 20+, Rust stable (MSVC, `winget install Rustlang.Rustup`), Visual Studio 2022 Build Tools with the C++ workload, WebView2 (preinstalled on Windows 11).
 
 ```bash
 npm install
-npm run desktop          # = tauri dev: Vite (HMR) + the native ORBIT window
+npm run desktop     # dev app with hot reload ("ORBIT (dev)", separate data from the installed app)
+npm run dev         # UI only, in a browser, with demo data
 ```
 
-- Frontend changes hot-reload into the open window; changes under `src-tauri/` rebuild and restart the app.
-- `npm run dev` runs the frontend alone in a browser (read-only preview data, no backend).
-- Release installers (`.msi` and NSIS `.exe`): `npm run tauri build` → `src-tauri/target/release/bundle/`.
+</details>
 
-## Layout
+<details>
+<summary><b>Publish a new version</b></summary>
+
+```bash
+npm run release 0.2.0
+```
+
+This sets the version everywhere, commits, tags `v0.2.0` and pushes. GitHub Actions then builds the Windows installer, signs the update and publishes the release. Installed copies show the **Update** button within a few hours (or at their next start).
+
+The workflow needs one repository secret, `TAURI_SIGNING_PRIVATE_KEY`: the contents of the private key whose public half is in `src-tauri/tauri.conf.json`. Keep that key safe: without it, existing installs can't receive updates.
+
+</details>
+
+<details>
+<summary><b>Project layout</b></summary>
 
 ```
 src/
-  features/project/      Project view: agent tabs, start panel, favicon
-  features/terminal/     xterm.js terminals (one per session, kept alive across navigation)
+  features/project/      Project and group views, start panel, split panes, favicon, groups dialog
+  features/terminal/     xterm.js terminals (kept alive across navigation)
+  features/update/       Update button
   features/git/          Diff viewer
   features/settings/     Settings
   features/command/      Ctrl+K palette
   components/layout/     Sidebar
-  store/                 Zustand stores: ui, workspace (backend data), settings
-  services/backend.ts    The only boundary between UI and backend (typed Tauri invoke)
+  store/                 Zustand stores: ui, workspace, settings
+  services/backend.ts    The only bridge between the UI and the backend
 src-tauri/src/
-  commands.rs            The whole API the webview can call (no generic shell/exec)
-  agents.rs              Agent adapters, detection, executable validation
-  process.rs             PTY process manager, output streaming, status detection
-  git.rs                 Git status, diffs, worktrees (native git CLI)
-  db.rs                  SQLite schema, migrations, queries
-  shell.rs               Explorer "Open in ORBIT" integration (per-user, opt-in)
+  commands.rs            Everything the UI can ask for (no generic shell/exec)
+  agents.rs              Agent adapters, detection, executable checks
+  process.rs             PTY processes, output streaming, waiting/working detection
+  git.rs                 Git status, diffs, worktrees
+  db.rs                  SQLite schema and migrations
+  shell.rs               Explorer "Open in ORBIT"
+  updater.rs             Signed in-app updates
 ```
 
-## Security notes
+</details>
 
-- The webview has no shell, filesystem or process plugins; every operation is a validated Rust command.
-- Agents run directly as programs in a PTY, never through a shell with interpolated text. Custom agent executables must be absolute paths to `.exe/.cmd/.bat/.com` files.
-- Environment variables belonging to a parent agent session (e.g. when ORBIT is started from a Claude Code terminal) are not passed on to agents.
-- Destructive Git operations (removing a worktree, especially one with uncommitted changes) always ask first; ORBIT never merges or overwrites.
+Built with [Tauri 2](https://tauri.app), Rust, React, TypeScript, Tailwind CSS and Zustand, in the style of Vercel's Geist design system.

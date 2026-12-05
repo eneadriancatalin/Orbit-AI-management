@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Agent, AppInfo, Project, Session, SessionEvent, SessionStatus, StartSessionInput, Worktree } from "@/types/domain";
+import type { Agent, AppInfo, Group, Project, Session, SessionEvent, SessionStatus, StartSessionInput, Worktree } from "@/types/domain";
 import { api, on, pickFolder, runtime, type DataSource } from "@/services/backend";
 
 interface WorkspaceState {
@@ -10,6 +10,7 @@ interface WorkspaceState {
   agents: Agent[];
   agentsDetecting: boolean;
   projects: Project[];
+  groups: Group[];
   sessions: Session[];
   events: SessionEvent[];
   worktrees: Worktree[];
@@ -22,6 +23,10 @@ interface WorkspaceState {
   addProject: (defaultPath?: string) => Promise<Project | null>;
   updateProject: (id: string, patch: { name?: string; pinned?: boolean }) => Promise<void>;
   removeProject: (id: string) => Promise<void>;
+  /** Create a group, or update one: name and exactly these member projects. */
+  saveGroup: (input: { id?: string; name: string; projectIds: string[] }) => Promise<Group>;
+  deleteGroup: (id: string) => Promise<void>;
+  setProjectGroup: (projectId: string, groupId: string | null) => Promise<void>;
   startSession: (input: StartSessionInput) => Promise<Session>;
   resumeSession: (id: string, mode: "resume" | "continue" | "new") => Promise<Session>;
   stopSession: (id: string) => Promise<void>;
@@ -53,21 +58,23 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   agents: [],
   agentsDetecting: false,
   projects: [],
+  groups: [],
   sessions: [],
   events: [],
   worktrees: [],
 
   load: async () => {
     try {
-      const [projects, sessions, events, worktrees, agents, info] = await Promise.all([
+      const [projects, groups, sessions, events, worktrees, agents, info] = await Promise.all([
         api.projects(),
+        api.groups(),
         api.sessions(),
         api.events(),
         api.worktrees(),
         api.agents(false),
         runtime.isDesktop ? api.appInfo() : Promise.resolve(null),
       ]);
-      set({ projects, sessions, events, worktrees, agents, info, loaded: true, error: null });
+      set({ projects, groups, sessions, events, worktrees, agents, info, loaded: true, error: null });
     } catch (e) {
       set({ loaded: true, error: e instanceof Error ? e.message : String(e) });
     }
@@ -117,6 +124,34 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   removeProject: async (id) => {
     await api.removeProject(id);
     set((s) => ({ projects: s.projects.filter((p) => p.id !== id), sessions: s.sessions.filter((x) => x.projectId !== id) }));
+  },
+
+  saveGroup: async ({ id, name, projectIds }) => {
+    let group: Group;
+    if (id) {
+      group = await api.renameGroup(id, name);
+      for (const p of get().projects) {
+        const want = projectIds.includes(p.id);
+        if (want && p.groupId !== id) await api.setProjectGroup(p.id, id);
+        if (!want && p.groupId === id) await api.setProjectGroup(p.id, null);
+      }
+    } else {
+      group = await api.createGroup(name, projectIds);
+    }
+    const [projects, groups] = await Promise.all([api.projects(), api.groups()]);
+    set({ projects, groups });
+    return group;
+  },
+
+  deleteGroup: async (id) => {
+    await api.deleteGroup(id);
+    const [projects, groups, sessions] = await Promise.all([api.projects(), api.groups(), api.sessions()]);
+    set({ projects, groups, sessions });
+  },
+
+  setProjectGroup: async (projectId, groupId) => {
+    const p = await api.setProjectGroup(projectId, groupId);
+    set((s) => ({ projects: s.projects.map((x) => (x.id === projectId ? p : x)) }));
   },
 
   startSession: async (input) => {

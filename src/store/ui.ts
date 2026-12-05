@@ -7,6 +7,7 @@ export type SettingsSection = "general" | "agents" | "terminal" | "git" | "short
 export type Route =
   | { kind: "sessions"; filter: SessionFilter }
   | { kind: "project"; projectId: string; /** show the start panel instead of the last tab */ fresh?: boolean }
+  | { kind: "group"; groupId: string; fresh?: boolean }
   | { kind: "agent"; agentId: string }
   | { kind: "session"; sessionId: string }
   | { kind: "activity" }
@@ -52,6 +53,11 @@ interface UIState {
   layouts: Record<string, PaneLayout>;
   diffSessionId: string | null;
   confirm: ConfirmRequest | null;
+  /** Create/edit-group dialog: `groupId` to edit, `preselect` project ids for a new one. */
+  groupDialog: { groupId?: string; preselect?: string[] } | null;
+  collapsedGroups: Record<string, boolean>;
+  openGroupDialog: (d: { groupId?: string; preselect?: string[] } | null) => void;
+  toggleGroupCollapsed: (id: string) => void;
 
   navigate: (r: Route) => void;
   openSession: (id: string) => void;
@@ -93,6 +99,10 @@ export const useUI = create<UIState>()(
       layouts: {},
       diffSessionId: null,
       confirm: null,
+      groupDialog: null,
+      collapsedGroups: {},
+      openGroupDialog: (groupDialog) => set({ groupDialog }),
+      toggleGroupCollapsed: (id) => set((s) => ({ collapsedGroups: { ...s.collapsedGroups, [id]: !s.collapsedGroups[id] } })),
 
       navigate: (route) => set({ route }),
       openSession: (id) =>
@@ -113,7 +123,7 @@ export const useUI = create<UIState>()(
           openTerminals: remaining,
           lastTab,
           layouts,
-          route: onIt && projectId ? { kind: "project", projectId } : s.route,
+          route: onIt && projectId ? (projectId.startsWith("group:") ? { kind: "group", groupId: projectId.slice(6) } : { kind: "project", projectId }) : s.route,
         });
       },
       setLayout: (projectId, layout) => set((s) => ({ layouts: { ...s.layouts, [projectId]: layout } })),
@@ -149,6 +159,7 @@ export const useUI = create<UIState>()(
       // Durable preferences + the last place the user was (restored on launch
       // when Settings → Startup is "Restore last view").
       partialize: (s) => ({
+        collapsedGroups: s.collapsedGroups,
         viewMode: s.viewMode,
         sort: s.sort,
         group: s.group,

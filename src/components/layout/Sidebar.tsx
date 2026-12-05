@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo } from "react";
-import { FolderOpen, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useMemo, type ReactNode } from "react";
+import { ChevronRight, FolderOpen, Layers, LogOut, Pencil, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
 import { useUI } from "@/store/ui";
@@ -7,11 +7,12 @@ import { useWorkspace } from "@/store/workspace";
 import { useSettings } from "@/store/settings";
 import { api } from "@/services/backend";
 import { OrbitMark } from "@/components/brand/Logo";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, Tooltip } from "@/components/ui/overlays";
-import { quickStart } from "@/features/project/ProjectView";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/overlays";
+import { GroupIcons, quickStart, startIn } from "@/features/project/ProjectView";
 import { ProjectIcon } from "@/features/project/ProjectIcon";
 import { StatusDot } from "@/components/ui/status";
 import { isLive } from "@/store/workspace";
+import type { Group, Project, Session } from "@/types/domain";
 import { UpdateButton } from "@/features/update/UpdateButton";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
@@ -21,7 +22,19 @@ export function useCurrentProjectId(): string | undefined {
   const route = useUI((s) => s.route);
   const sessions = useWorkspace((s) => s.sessions);
   if (route.kind === "project") return route.projectId;
-  if (route.kind === "session") return sessions.find((s) => s.id === route.sessionId)?.projectId;
+  if (route.kind === "session") {
+    const s = sessions.find((x) => x.id === route.sessionId);
+    return s?.groupId ? undefined : s?.projectId;
+  }
+  return undefined;
+}
+
+/** The group the current route belongs to (also for a group agent's session). */
+export function useCurrentGroupId(): string | undefined {
+  const route = useUI((s) => s.route);
+  const sessions = useWorkspace((s) => s.sessions);
+  if (route.kind === "group") return route.groupId;
+  if (route.kind === "session") return sessions.find((s) => s.id === route.sessionId)?.groupId ?? undefined;
   return undefined;
 }
 
@@ -33,32 +46,87 @@ export function addProjectFlow() {
     .catch(err);
 }
 
+function Activity({ list }: { list?: Session[] }) {
+  if (!list?.length) return null;
+  const waiting = list.some((s) => s.status === "waiting");
+  return (
+    <span
+      className={cn("size-2 shrink-0 rounded-full", waiting ? "bg-amber-700" : "animate-pulse bg-green-700")}
+      title={waiting ? "An agent is waiting for you" : "An agent is working"}
+    />
+  );
+}
+
+function LiveSessions({ list, indent }: { list?: Session[]; indent: string }) {
+  const openSession = useUI((s) => s.openSession);
+  return (
+    <>
+      {list?.map((s) => (
+        <button
+          key={s.id}
+          onClick={() => openSession(s.id)}
+          title={s.initialPrompt ?? s.title}
+          className={cn("flex h-7 items-center gap-2 rounded-md px-2 text-left text-label-12 text-gray-900 hover:bg-gray-a100 hover:text-gray-1000", indent)}
+        >
+          <StatusDot status={s.status} className="size-1.5" />
+          <span className="min-w-0 flex-1 truncate">{s.title}</span>
+          <span className={cn("shrink-0", s.status === "waiting" ? "text-amber-900" : "text-gray-700")}>{s.status === "waiting" ? "waiting" : "working"}</span>
+        </button>
+      ))}
+    </>
+  );
+}
+
+function Row({ active, onClick, title, children, className }: { active: boolean; onClick: () => void; title?: string; children: ReactNode; className?: string }) {
+  return (
+    <button
+      onClick={onClick}
+      title={title}
+      className={cn(
+        "group flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-label-14 transition-colors",
+        active ? "bg-gray-a200 text-gray-1000" : "text-gray-900 hover:bg-gray-a100 hover:text-gray-1000",
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function Sidebar() {
   const navigate = useUI((s) => s.navigate);
   const route = useUI((s) => s.route);
   const ask = useUI((s) => s.ask);
+  const collapsed = useUI((s) => s.collapsedGroups);
+  const { toggleGroupCollapsed, openGroupDialog } = useUI.getState();
   const projects = useWorkspace((s) => s.projects);
+  const groups = useWorkspace((s) => s.groups);
   const sessions = useWorkspace((s) => s.sessions);
   const currentId = useCurrentProjectId();
-  const openSession = useUI((s) => s.openSession);
-  const liveByProject = useMemo(() => {
-    const m: Record<string, typeof sessions> = {};
-    for (const s of sessions) if (isLive(s)) (m[s.projectId] ??= []).push(s);
-    for (const k of Object.keys(m)) m[k].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
-    return m;
-  }, [sessions]);
+  const currentGroup = useCurrentGroupId();
 
-  const sorted = useMemo(() => [...projects].sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name)), [projects]);
-
-  // Activity per project: amber = an agent waits for you, green = working.
-  const activity = useMemo(() => {
-    const m: Record<string, "waiting" | "running"> = {};
-    for (const s of sessions) {
-      if (s.status === "waiting") m[s.projectId] = "waiting";
-      else if (s.status === "running" && m[s.projectId] !== "waiting") m[s.projectId] = "running";
+  // Live sessions: per project (own agents) and per group (group agents).
+  const { byProject, byGroup } = useMemo(() => {
+    const byProject: Record<string, Session[]> = {};
+    const byGroup: Record<string, Session[]> = {};
+    for (const s of [...sessions].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+      if (!isLive(s)) continue;
+      if (s.groupId) (byGroup[s.groupId] ??= []).push(s);
+      else (byProject[s.projectId] ??= []).push(s);
     }
-    return m;
+    return { byProject, byGroup };
   }, [sessions]);
+
+  const byName = (a: Project, b: Project) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name);
+  const ungrouped = useMemo(() => projects.filter((p) => !p.groupId || !groups.some((g) => g.id === p.groupId)).sort(byName), [projects, groups]);
+  const members = useMemo(() => {
+    const m: Record<string, Project[]> = {};
+    for (const p of projects) if (p.groupId) (m[p.groupId] ??= []).push(p);
+    for (const k of Object.keys(m)) m[k].sort(byName);
+    return m;
+  }, [projects]);
+  // Order on screen = order for Ctrl+1…9.
+  const ordered = useMemo(() => [...ungrouped, ...groups.flatMap((g) => (collapsed[g.id] ? [] : (members[g.id] ?? [])))], [ungrouped, groups, members, collapsed]);
 
   // Ctrl+1…9 switches projects (also while typing in a terminal).
   useEffect(() => {
@@ -66,7 +134,7 @@ export function Sidebar() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       const n = Number(e.key);
       if (!Number.isInteger(n) || n < 1 || n > 9) return;
-      const p = sorted[n - 1];
+      const p = ordered[n - 1];
       if (!p) return;
       e.preventDefault();
       e.stopPropagation();
@@ -74,7 +142,7 @@ export function Sidebar() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [sorted, navigate]);
+  }, [ordered, navigate]);
 
   const remove = async (id: string, name: string) => {
     const ok = await ask({
@@ -92,8 +160,113 @@ export function Sidebar() {
     }
   };
 
+  const projectRow = (p: Project, inGroup: boolean) => {
+    const i = ordered.indexOf(p);
+    const live = byProject[p.id];
+    return (
+      <Fragment key={p.id}>
+        <ContextMenu>
+          <ContextMenuTrigger asChild>
+            <div>
+              <Row active={p.id === currentId} onClick={() => navigate({ kind: "project", projectId: p.id })} title={p.exists ? p.path : `Folder not found: ${p.path}`} className={inGroup ? "pl-7" : undefined}>
+                <ProjectIcon project={p} />
+                <span className={cn("min-w-0 flex-1 truncate", !p.exists && "text-gray-700 line-through")}>{p.name}</span>
+                <Activity list={live} />
+                {!live && i >= 0 && i < 9 && <span className="hidden font-mono text-[10px] text-gray-700 group-hover:inline">Ctrl {i + 1}</span>}
+              </Row>
+            </div>
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem icon={<Play />} onSelect={() => void quickStart(p)}>
+              Start agent here
+            </ContextMenuItem>
+            <ContextMenuItem icon={<FolderOpen />} onSelect={() => void api.openFolder({ projectId: p.id }).catch(err)}>
+              Open folder
+            </ContextMenuItem>
+            <ContextMenuItem icon={<Pin />} onSelect={() => void useWorkspace.getState().updateProject(p.id, { pinned: !p.pinned }).catch(err)}>
+              {p.pinned ? "Unpin" : "Pin to top"}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            {groups
+              .filter((g) => g.id !== p.groupId)
+              .map((g) => (
+                <ContextMenuItem key={g.id} icon={<Layers />} onSelect={() => void useWorkspace.getState().setProjectGroup(p.id, g.id).catch(err)}>
+                  Move to {g.name}
+                </ContextMenuItem>
+              ))}
+            <ContextMenuItem icon={<Plus />} onSelect={() => openGroupDialog({ preselect: [p.id] })}>
+              New group with this project…
+            </ContextMenuItem>
+            {p.groupId && (
+              <ContextMenuItem icon={<LogOut />} onSelect={() => void useWorkspace.getState().setProjectGroup(p.id, null).catch(err)}>
+                Remove from group
+              </ContextMenuItem>
+            )}
+            <ContextMenuSeparator />
+            <ContextMenuItem icon={<Trash2 />} danger onSelect={() => void remove(p.id, p.name)}>
+              Remove from ORBIT
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+        <LiveSessions list={live} indent={inGroup ? "ml-10" : "ml-5"} />
+      </Fragment>
+    );
+  };
+
+  const groupBlock = (g: Group) => {
+    const list = members[g.id] ?? [];
+    const open = !collapsed[g.id];
+    const live = byGroup[g.id];
+    const anyLive = [...(live ?? []), ...list.flatMap((p) => byProject[p.id] ?? [])];
+    return (
+      <div key={g.id} className="mt-2 flex flex-col gap-0.5">
+        <ContextMenu>
+          <ContextMenuTrigger asChild>
+            <div>
+              <Row active={g.id === currentGroup} onClick={() => navigate({ kind: "group", groupId: g.id })} title={`${g.name}: one agent across ${list.length} projects`}>
+                <span
+                  role="button"
+                  aria-label={open ? "Collapse group" : "Expand group"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleGroupCollapsed(g.id);
+                  }}
+                  className="-ml-1 flex size-5 shrink-0 items-center justify-center rounded text-gray-800 hover:bg-gray-a200 hover:text-gray-1000"
+                >
+                  <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+                </span>
+                <GroupIcons members={list} max={2} />
+                <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
+                {!open && <Activity list={anyLive} />}
+                {(open || !anyLive.length) && <span className="shrink-0 font-mono text-[11px] text-gray-700">{list.length}</span>}
+              </Row>
+            </div>
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem icon={<Play />} onSelect={() => void startIn({ kind: "group", group: g, members: list })}>
+              Start group agent
+            </ContextMenuItem>
+            <ContextMenuItem icon={<Pencil />} onSelect={() => openGroupDialog({ groupId: g.id })}>
+              Edit group…
+            </ContextMenuItem>
+            <ContextMenuItem icon={<ChevronRight />} onSelect={() => toggleGroupCollapsed(g.id)}>
+              {open ? "Collapse" : "Expand"}
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+        {open && (
+          <>
+            <LiveSessions list={live} indent="ml-5" />
+            {list.map((p) => projectRow(p, true))}
+            {list.length === 0 && <div className="py-1 pl-9 text-label-12 text-gray-700">Empty: right-click → Edit group</div>}
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <aside className="flex h-full w-[232px] shrink-0 flex-col border-r border-gray-a400 bg-bg-200">
+    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-gray-a400 bg-bg-200">
       <div className="flex h-12 shrink-0 items-center gap-2 px-4 text-gray-1000">
         <OrbitMark />
         <span className="text-[13px] font-semibold tracking-[0.18em]">ORBIT</span>
@@ -101,72 +274,27 @@ export function Sidebar() {
 
       <div className="flex items-center justify-between px-4 pb-1 pt-2 text-label-12 font-medium text-gray-800">
         Projects
-        <Tooltip content="Add project">
-          <button onClick={addProjectFlow} className="rounded p-0.5 hover:bg-gray-a200 hover:text-gray-1000" aria-label="Add project">
-            <Plus className="size-3.5" />
-          </button>
-        </Tooltip>
+        <Menu>
+          <MenuTrigger asChild>
+            <button className="rounded p-0.5 hover:bg-gray-a200 hover:text-gray-1000" aria-label="Add project or group">
+              <Plus className="size-3.5" />
+            </button>
+          </MenuTrigger>
+          <MenuContent align="end">
+            <MenuItem icon={<FolderOpen />} onSelect={addProjectFlow}>
+              Add project…
+            </MenuItem>
+            <MenuItem icon={<Layers />} onSelect={() => openGroupDialog({})}>
+              New group…
+            </MenuItem>
+          </MenuContent>
+        </Menu>
       </div>
 
       <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
-        {sorted.map((p, i) => {
-          const active = p.id === currentId;
-          const act = activity[p.id];
-          return (
-            <Fragment key={p.id}>
-            <ContextMenu>
-              <ContextMenuTrigger asChild>
-                <button
-                  onClick={() => navigate({ kind: "project", projectId: p.id })}
-                  title={p.exists ? p.path : `Folder not found: ${p.path}`}
-                  className={cn(
-                    "group flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-label-14 transition-colors",
-                    active ? "bg-gray-a200 text-gray-1000" : "text-gray-900 hover:bg-gray-a100 hover:text-gray-1000",
-                  )}
-                >
-                  <ProjectIcon project={p} />
-                  <span className={cn("min-w-0 flex-1 truncate", !p.exists && "text-gray-700 line-through")}>{p.name}</span>
-                  {act && (
-                    <span
-                      className={cn("size-2 shrink-0 rounded-full", act === "waiting" ? "bg-amber-700" : "animate-pulse bg-green-700")}
-                      title={act === "waiting" ? "An agent is waiting for you" : "An agent is working"}
-                    />
-                  )}
-                  {!act && i < 9 && <span className="hidden font-mono text-[10px] text-gray-700 group-hover:inline">Ctrl {i + 1}</span>}
-                </button>
-              </ContextMenuTrigger>
-              <ContextMenuContent>
-                <ContextMenuItem icon={<Play />} onSelect={() => void quickStart(p)}>
-                  Start agent here
-                </ContextMenuItem>
-                <ContextMenuItem icon={<FolderOpen />} onSelect={() => void api.openFolder({ projectId: p.id }).catch(err)}>
-                  Open folder
-                </ContextMenuItem>
-                <ContextMenuItem icon={<Pin />} onSelect={() => void useWorkspace.getState().updateProject(p.id, { pinned: !p.pinned }).catch(err)}>
-                  {p.pinned ? "Unpin" : "Pin to top"}
-                </ContextMenuItem>
-                <ContextMenuSeparator />
-                <ContextMenuItem icon={<Trash2 />} danger onSelect={() => void remove(p.id, p.name)}>
-                  Remove from ORBIT
-                </ContextMenuItem>
-              </ContextMenuContent>
-            </ContextMenu>
-            {liveByProject[p.id]?.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => openSession(s.id)}
-                title={s.initialPrompt ?? s.title}
-                className="ml-5 flex h-7 items-center gap-2 rounded-md px-2 text-left text-label-12 text-gray-900 hover:bg-gray-a100 hover:text-gray-1000"
-              >
-                <StatusDot status={s.status} className="size-1.5" />
-                <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                <span className={cn("shrink-0", s.status === "waiting" ? "text-amber-900" : "text-gray-700")}>{s.status === "waiting" ? "waiting" : "working"}</span>
-              </button>
-            ))}
-            </Fragment>
-          );
-        })}
-        <button onClick={addProjectFlow} className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-label-14 text-gray-800 hover:bg-gray-a100 hover:text-gray-1000">
+        {ungrouped.map((p) => projectRow(p, false))}
+        {groups.map(groupBlock)}
+        <button onClick={addProjectFlow} className="mt-2 flex h-9 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-label-14 text-gray-800 hover:bg-gray-a100 hover:text-gray-1000">
           <Plus className="size-4" /> Add project
         </button>
       </nav>

@@ -1,7 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Columns2, FileDiff, FolderOpen, GitBranch, History, Play, Plus, RotateCcw, Settings2, Square, Trash2, X } from "lucide-react";
+import {
+  ChevronDown,
+  Columns2,
+  FileDiff,
+  FolderOpen,
+  GitBranch,
+  History,
+  Layers,
+  Pencil,
+  Play,
+  Plus,
+  RotateCcw,
+  Settings2,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
-import type { Agent, Project, Session } from "@/types/domain";
+import type { Agent, Group, Project, Session } from "@/types/domain";
 import { useUI, type PaneLayout } from "@/store/ui";
 import { defaultTermSize, isLive, useWorkspace } from "@/store/workspace";
 import { duration, relativeTime } from "@/lib/format";
@@ -17,12 +34,23 @@ import { disposeTerminal, resetTerminal } from "@/features/terminal/registry";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
+/** What a view works on: one project, or a group of projects. */
+export type Scope = { kind: "project"; project: Project } | { kind: "group"; group: Group; members: Project[] };
+
+const inScope = (s: Scope, x: Session) => (s.kind === "project" ? x.projectId === s.project.id && !x.groupId : x.groupId === s.group.id);
+const freshRoute = (s: Scope) => (s.kind === "project" ? { kind: "project" as const, projectId: s.project.id, fresh: true } : { kind: "group" as const, groupId: s.group.id, fresh: true });
+
 function defaultAgent(agents: Agent[]) {
   return agents.find((a) => a.installState === "installed");
 }
 
 /** Start an agent in a project right away (no dialog) and show its tab. */
 export async function quickStart(project: Project, prompt = "", agentId?: string) {
+  return startIn({ kind: "project", project }, prompt, agentId);
+}
+
+/** Start an agent for a project or a group (one agent across all the group's folders). */
+export async function startIn(scope: Scope, prompt = "", agentId?: string) {
   const { agents, sessions, startSession } = useWorkspace.getState();
   const agent = agentId ? agents.find((a) => a.id === agentId) : defaultAgent(agents);
   if (!agent || agent.installState !== "installed") {
@@ -30,11 +58,16 @@ export async function quickStart(project: Project, prompt = "", agentId?: string
     useUI.getState().navigate({ kind: "settings", section: "agents" });
     return;
   }
-  const n = sessions.filter((s) => s.projectId === project.id).length + 1;
+  if (scope.kind === "group" && scope.members.length === 0) {
+    toast.error("This group has no projects yet", { description: "Right-click the group → Edit group to add some." });
+    return;
+  }
+  const n = sessions.filter((s) => inScope(scope, s)).length + 1;
   const firstLine = prompt.trim().split("\n")[0];
   try {
     const s = await startSession({
-      projectId: project.id,
+      projectId: scope.kind === "project" ? scope.project.id : scope.members[0].id,
+      groupId: scope.kind === "group" ? scope.group.id : undefined,
       agentId: agent.id,
       title: firstLine ? firstLine.slice(0, 60) : `${agent.name} ${n}`,
       prompt: prompt.trim() || undefined,
@@ -107,7 +140,15 @@ function EndedBar({ session }: { session: Session }) {
   );
 }
 
-function StartPanel({ project, history }: { project: Project; history: Session[] }) {
+const PROJECT_IDEAS = ["Explain how this project is structured", "Review my uncommitted changes", "Find and fix the build or lint errors", "Update the dependencies safely"];
+const GROUP_IDEAS = [
+  "Check that all projects have the same structure and list the differences",
+  "Compare the config files across these projects",
+  "Apply the same change in every project",
+  "Find code that is duplicated across these projects",
+];
+
+function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
   const agents = useWorkspace((s) => s.agents);
   const installed = agents.filter((a) => a.installState === "installed");
   const [agentId, setAgentId] = useState(installed[0]?.id ?? "");
@@ -116,21 +157,35 @@ function StartPanel({ project, history }: { project: Project; history: Session[]
   const openSession = useUI((s) => s.openSession);
   const now = useNow(30_000);
   const agent = installed.find((a) => a.id === agentId) ?? installed[0];
+  const group = scope.kind === "group";
 
-  const start = async () => {
+  const start = async (text = prompt) => {
     setBusy(true);
-    await quickStart(project, prompt, agent?.id);
+    await startIn(scope, text, agent?.id);
     setBusy(false);
   };
 
   return (
     <div className="flex h-full justify-center overflow-y-auto px-6">
-      <div className="flex w-full max-w-[640px] flex-col gap-8 py-[10vh]">
+      <div className="flex w-full max-w-[680px] flex-col gap-7 py-[8vh]">
         <div>
-          <h2 className="text-heading-24">What should the agent do?</h2>
-          <p className="mt-1 text-copy-14 text-gray-900">Runs in {project.path}</p>
+          <h2 className="text-heading-24">{group ? `What should the agent do across ${scope.group.name}?` : "What should the agent do?"}</h2>
+          {group ? (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {scope.members.map((p) => (
+                <span key={p.id} className="flex h-7 items-center gap-1.5 rounded-full bg-gray-a100 px-2.5 text-label-12 text-gray-1000 shadow-border">
+                  <ProjectIcon project={p} className="size-3.5" />
+                  {p.name}
+                </span>
+              ))}
+              {scope.members.length === 0 && <span className="text-copy-14 text-gray-900">No projects in this group yet.</span>}
+            </div>
+          ) : (
+            <p className="mt-1 font-mono text-[12px] text-gray-900">{scope.project.path}</p>
+          )}
         </div>
-        <div className="rounded-lg bg-bg-100 shadow-border focus-within:shadow-focus">
+
+        <div className="rounded-xl bg-bg-100 shadow-border transition-shadow focus-within:shadow-focus">
           <textarea
             autoFocus
             rows={4}
@@ -143,8 +198,12 @@ function StartPanel({ project, history }: { project: Project; history: Session[]
                 if (!busy) void start();
               }
             }}
-            placeholder="Describe the task and press Enter… (Shift+Enter for a new line, or leave empty and just start)"
-            className="block w-full resize-none rounded-t-lg bg-transparent px-4 py-3 text-copy-14 text-gray-1000 outline-none placeholder:text-gray-700"
+            placeholder={
+              group
+                ? "Describe the task for all these projects and press Enter… (Shift+Enter for a new line)"
+                : "Describe the task and press Enter… (Shift+Enter for a new line, or leave empty and just start)"
+            }
+            className="block w-full resize-none rounded-t-xl bg-transparent px-4 py-3.5 text-copy-14 text-gray-1000 outline-none placeholder:text-gray-700"
           />
           <div className="flex items-center justify-between border-t border-gray-a300 px-3 py-2">
             {installed.length > 1 ? (
@@ -171,10 +230,27 @@ function StartPanel({ project, history }: { project: Project; history: Session[]
           </div>
         </div>
 
+        <div>
+          <div className="mb-2 flex items-center gap-1.5 text-label-13 font-medium text-gray-900">
+            <Sparkles className="size-3.5" /> Ideas
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {(group ? GROUP_IDEAS : PROJECT_IDEAS).map((idea) => (
+              <button
+                key={idea}
+                onClick={() => setPrompt(idea)}
+                className="rounded-lg bg-bg-100 px-3.5 py-3 text-left text-label-13 text-gray-1000 shadow-border transition-colors hover:bg-gray-a100"
+              >
+                {idea}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {history.length > 0 && (
           <div>
             <div className="mb-2 text-label-13 font-medium text-gray-900">Earlier sessions</div>
-            <div className="overflow-hidden rounded-lg bg-bg-100 shadow-border">
+            <div className="overflow-hidden rounded-xl bg-bg-100 shadow-border">
               {history.slice(0, 8).map((s) => (
                 <button
                   key={s.id}
@@ -204,7 +280,7 @@ const STATUS_TEXT: Record<Session["status"], { label: string; tone: string }> = 
 };
 
 function Pane({
-  project,
+  scope,
   session,
   history,
   focused,
@@ -212,7 +288,7 @@ function Pane({
   onFocus,
   onClosePane,
 }: {
-  project: Project;
+  scope: Scope;
   session?: Session;
   history: Session[];
   focused: boolean;
@@ -226,25 +302,18 @@ function Pane({
     <section
       onMouseDownCapture={onFocus}
       className={cn(
-        "flex min-h-0 min-w-0 flex-1 flex-col",
-        split && "rounded-md shadow-border",
+        "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg bg-bg-100 shadow-border transition-shadow",
         split && focused && "shadow-[0_0_0_1px_var(--ds-gray-alpha-600)]",
       )}
     >
-      {(split || session) && (
-        <div className={cn("flex h-9 shrink-0 items-center gap-2 border-b border-gray-a300 px-3 text-label-13", split && !focused && "opacity-70")}>
-          {session ? (
-            <>
-              <StatusDot status={session.status} />
-              <span className="min-w-0 truncate font-medium text-gray-1000" title={session.initialPrompt ?? session.title}>
-                {session.title}
-              </span>
-              <span className={cn("shrink-0", st!.tone)}>{st!.label}</span>
-              <span className="tabular shrink-0 text-gray-800">{duration(session.startedAt, session.endedAt, now)}</span>
-            </>
-          ) : (
-            <span className="text-gray-900">New agent</span>
-          )}
+      {session && (
+        <div className={cn("flex h-9 shrink-0 items-center gap-2 border-b border-gray-a300 bg-bg-200 px-3 text-label-13", split && !focused && "opacity-70")}>
+          <StatusDot status={session.status} />
+          <span className="min-w-0 truncate font-medium text-gray-1000" title={session.initialPrompt ?? session.title}>
+            {session.title}
+          </span>
+          <span className={cn("shrink-0", st!.tone)}>{st!.label}</span>
+          <span className="tabular shrink-0 text-gray-800">{duration(session.startedAt, session.endedAt, now)}</span>
           <span className="flex-1" />
           {split && (
             <Tooltip content="Close this pane (the session keeps running)">
@@ -255,6 +324,14 @@ function Pane({
           )}
         </div>
       )}
+      {!session && split && (
+        <div className="flex h-9 shrink-0 items-center justify-between border-b border-gray-a300 bg-bg-200 px-3 text-label-13 text-gray-900">
+          New agent
+          <IconButton size="tiny" onClick={onClosePane} aria-label="Close pane">
+            <X className="size-3.5" />
+          </IconButton>
+        </div>
+      )}
       {session ? (
         <>
           <div className="min-h-0 flex-1 px-1 pt-1">
@@ -263,23 +340,99 @@ function Pane({
           {!isLive(session) && <EndedBar session={session} />}
         </>
       ) : (
-        <StartPanel project={project} history={history} />
+        <StartPanel scope={scope} history={history} />
       )}
     </section>
   );
 }
 
-export function ProjectView({ projectId, sessionId, fresh }: { projectId: string; sessionId?: string; fresh?: boolean }) {
-  const project = useWorkspace((s) => s.projects.find((p) => p.id === projectId));
+/** Thin bar under the work area: where the agent runs and what else is going on. */
+function StatusBar({ scope }: { scope: Scope }) {
+  const sessions = useWorkspace((s) => s.sessions);
+  const info = useWorkspace((s) => s.info);
+  const live = sessions.filter(isLive);
+  const working = live.filter((s) => s.status === "running").length;
+  const waiting = live.filter((s) => s.status === "waiting").length;
+  const p = scope.kind === "project" ? scope.project : null;
+  const changed = p ? p.git.modified + p.git.untracked : scope.kind === "group" ? scope.members.reduce((n, m) => n + m.git.modified + m.git.untracked, 0) : 0;
+  return (
+    <div className="flex h-7 shrink-0 items-center gap-4 border-t border-gray-a400 bg-bg-200 px-3 font-mono text-[11px] text-gray-900">
+      {p ? (
+        <button onClick={() => void api.openFolder({ projectId: p.id }).catch(err)} className="flex min-w-0 items-center gap-1.5 truncate hover:text-gray-1000" title="Open folder">
+          <FolderOpen className="size-3 shrink-0" />
+          <span className="truncate">{p.path}</span>
+        </button>
+      ) : (
+        scope.kind === "group" && (
+          <span className="flex items-center gap-1.5">
+            <Layers className="size-3" />
+            {scope.members.length} project{scope.members.length === 1 ? "" : "s"}
+          </span>
+        )
+      )}
+      {p?.git.isRepo && p.git.branch && (
+        <span className="flex shrink-0 items-center gap-1">
+          <GitBranch className="size-3" />
+          {p.git.branch}
+          {(p.git.ahead > 0 || p.git.behind > 0) && (
+            <span>
+              {p.git.ahead > 0 && ` ↑${p.git.ahead}`}
+              {p.git.behind > 0 && ` ↓${p.git.behind}`}
+            </span>
+          )}
+        </span>
+      )}
+      {changed > 0 && <span className="shrink-0 text-amber-900">{changed} changed</span>}
+      <span className="flex-1" />
+      {working > 0 && (
+        <span className="flex shrink-0 items-center gap-1.5">
+          <span className="size-1.5 animate-pulse rounded-full bg-green-700" />
+          {working} working
+        </span>
+      )}
+      {waiting > 0 && (
+        <span className="flex shrink-0 items-center gap-1.5 text-amber-900">
+          <span className="size-1.5 rounded-full bg-amber-700" />
+          {waiting} waiting for you
+        </span>
+      )}
+      {live.length === 0 && <span className="shrink-0">No agents running</span>}
+      {info && <span className="shrink-0 text-gray-700">ORBIT {info.version}</span>}
+    </div>
+  );
+}
+
+/** Icons of a group's projects, overlapping. */
+export function GroupIcons({ members, max = 3 }: { members: Project[]; max?: number }) {
+  if (members.length === 0) return <Layers className="size-4 shrink-0" />;
+  return (
+    <span className="flex shrink-0 items-center">
+      {members.slice(0, max).map((p, i) => (
+        <span key={p.id} className={cn("flex size-[18px] items-center justify-center rounded-[5px] bg-bg-100 shadow-border", i > 0 && "-ml-1.5")}>
+          <ProjectIcon project={p} className="size-3" />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectId?: string; groupId?: string; sessionId?: string; fresh?: boolean }) {
+  const project = useWorkspace((s) => (projectId ? s.projects.find((p) => p.id === projectId) : undefined));
+  const group = useWorkspace((s) => (groupId ? s.groups.find((g) => g.id === groupId) : undefined));
+  const projects = useWorkspace((s) => s.projects);
+  const members = useMemo(() => (groupId ? projects.filter((p) => p.groupId === groupId).sort((a, b) => a.name.localeCompare(b.name)) : []), [projects, groupId]);
+  const scope: Scope | null = group ? { kind: "group", group, members } : project ? { kind: "project", project } : null;
+  const key = groupId ? `group:${groupId}` : (projectId ?? "");
+
   const sessions = useWorkspace((s) => s.sessions);
   const { stopSession, deleteSession } = useWorkspace.getState();
   const openTerminals = useUI((s) => s.openTerminals);
-  const lastTab = useUI((s) => s.lastTab[projectId]);
-  const storedLayout = useUI((s) => s.layouts[projectId]);
+  const lastTab = useUI((s) => s.lastTab[key]);
+  const storedLayout = useUI((s) => s.layouts[key]);
   const route = useUI((s) => s.route);
   const { closeTerminal, setLastTab, setLayout, openDiff, ask, navigate } = useUI.getState();
 
-  const mine = useMemo(() => sessions.filter((s) => s.projectId === projectId), [sessions, projectId]);
+  const mine = useMemo(() => (scope ? sessions.filter((s) => inScope(scope, s)) : []), [sessions, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabs = useMemo(
     () => mine.filter((s) => isLive(s) || openTerminals.includes(s.id)).sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
     [mine, openTerminals],
@@ -287,7 +440,7 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
   const history = useMemo(() => [...mine].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)), [mine]);
   const exists = (id: string | null | undefined) => !!id && mine.some((s) => s.id === id);
 
-  // The saved layout for this project (panes pointing at deleted sessions become empty).
+  // The saved layout (panes pointing at deleted sessions become empty).
   const layout: PaneLayout = useMemo(() => {
     const base = storedLayout ?? { panes: [exists(lastTab) ? lastTab! : (tabs.filter(isLive).at(-1)?.id ?? null)], focus: 0 };
     const panes = base.panes.map((id) => (exists(id) ? id : null));
@@ -295,7 +448,7 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storedLayout, lastTab, mine]);
   const split = layout.panes.length > 1;
-  const save = (l: PaneLayout) => setLayout(projectId, l);
+  const save = (l: PaneLayout) => setLayout(key, l);
 
   // Route → layout: an opened session goes to the focused pane (or focuses the pane already showing it);
   // "fresh" turns the focused pane into the start panel.
@@ -310,7 +463,7 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
         panes[layout.focus] = sessionId;
         save({ ...layout, panes });
       }
-      setLastTab(projectId, sessionId);
+      setLastTab(key, sessionId);
     } else if (fresh && layout.panes[layout.focus] !== null) {
       const panes = [...layout.panes];
       panes[layout.focus] = null;
@@ -319,16 +472,17 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey]);
 
-  if (!project) return null;
+  if (!scope) return null;
 
   const focusedId = layout.panes[layout.focus] ?? undefined;
   const focusedSession = mine.find((s) => s.id === focusedId);
+  const home = scope.kind === "project" ? { kind: "project" as const, projectId: scope.project.id } : { kind: "group" as const, groupId: scope.group.id };
 
   const setFocus = (i: number) => {
     if (i === layout.focus) return;
     save({ ...layout, focus: i });
     const id = layout.panes[i];
-    if (id) setLastTab(projectId, id);
+    if (id) setLastTab(key, id);
   };
 
   const toggleSplit = () => {
@@ -357,8 +511,8 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
       if (!ok) return;
       await stopSession(s.id).catch(err);
     }
-    closeTerminal(s.id, projectId);
-    if (route.kind === "session" && route.sessionId === s.id) navigate({ kind: "project", projectId });
+    closeTerminal(s.id, key);
+    if (route.kind === "session" && route.sessionId === s.id) navigate(home);
   };
 
   const removeHistory = async (s: Session) => {
@@ -366,28 +520,39 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
     if (!ok) return;
     try {
       await deleteSession(s.id);
-      closeTerminal(s.id, projectId);
+      closeTerminal(s.id, key);
       disposeTerminal(s.id);
-      navigate({ kind: "project", projectId });
+      navigate(home);
     } catch (e) {
       err(e);
     }
   };
 
-  const g = project.git;
+  const g = scope.kind === "project" ? scope.project.git : null;
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg-100">
-      {/* Project bar + tabs */}
-      <div className="flex h-12 shrink-0 items-center gap-3 border-b border-gray-a400 px-3">
+    <div className="flex h-full min-h-0 flex-col bg-bg-200">
+      {/* Title bar + tabs */}
+      <div className="flex h-12 shrink-0 items-center gap-3 border-b border-gray-a400 bg-bg-100 px-3">
         <div className="flex min-w-0 shrink-0 items-center gap-2 pl-1">
-          <ProjectIcon project={project} />
-          <span className="max-w-[220px] truncate text-label-14 font-medium">{project.name}</span>
-          {g.isRepo && g.branch && (
-            <span className="flex items-center gap-1 font-mono text-[11px] text-gray-900">
-              <GitBranch className="size-3" />
-              {g.branch}
-              {g.modified + g.untracked > 0 && <span className="text-amber-900">· {g.modified + g.untracked} changed</span>}
-            </span>
+          {scope.kind === "project" ? (
+            <>
+              <ProjectIcon project={scope.project} />
+              <span className="max-w-[220px] truncate text-label-14 font-medium">{scope.project.name}</span>
+              {g?.isRepo && g.branch && (
+                <span className="flex items-center gap-1 font-mono text-[11px] text-gray-900">
+                  <GitBranch className="size-3" />
+                  {g.branch}
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              <GroupIcons members={scope.members} />
+              <span className="max-w-[220px] truncate text-label-14 font-medium">{scope.group.name}</span>
+              <span className="rounded-full bg-gray-a200 px-2 py-0.5 text-label-12 text-gray-900">
+                {scope.members.length} project{scope.members.length === 1 ? "" : "s"}
+              </span>
+            </>
           )}
         </div>
         <div className="h-5 w-px shrink-0 bg-gray-a400" />
@@ -397,7 +562,7 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
           ))}
           {focusedSession && !tabs.some((t) => t.id === focusedSession.id) && <Tab session={focusedSession} active onClose={() => void closeTab(focusedSession)} />}
           <Tooltip content="New agent" shortcut="Ctrl N">
-            <IconButton size="tiny" className="shrink-0" onClick={() => navigate({ kind: "project", projectId, fresh: true })} aria-label="New agent">
+            <IconButton size="tiny" className="shrink-0" onClick={() => navigate(freshRoute(scope))} aria-label="New agent">
               <Plus className="size-4" />
             </IconButton>
           </Tooltip>
@@ -408,16 +573,24 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
               <Columns2 className="size-4" />
             </IconButton>
           </Tooltip>
-          {focusedSession && g.isRepo && (
+          {focusedSession && g?.isRepo && (
             <Button size="small" variant="tertiary" prefix={<FileDiff className="size-4" />} onClick={() => openDiff(focusedSession.id)}>
               Changes
             </Button>
           )}
-          <Tooltip content="Open folder">
-            <IconButton onClick={() => void api.openFolder({ projectId }).catch(err)} aria-label="Open folder">
-              <FolderOpen className="size-4" />
-            </IconButton>
-          </Tooltip>
+          {scope.kind === "project" ? (
+            <Tooltip content="Open folder">
+              <IconButton onClick={() => void api.openFolder({ projectId: scope.project.id }).catch(err)} aria-label="Open folder">
+                <FolderOpen className="size-4" />
+              </IconButton>
+            </Tooltip>
+          ) : (
+            <Tooltip content="Edit group">
+              <IconButton onClick={() => useUI.getState().openGroupDialog({ groupId: scope.group.id })} aria-label="Edit group">
+                <Pencil className="size-4" />
+              </IconButton>
+            </Tooltip>
+          )}
           {focusedSession && (
             <Menu>
               <MenuTrigger asChild>
@@ -435,10 +608,14 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
                     Delete session
                   </MenuItem>
                 )}
-                <MenuSeparator />
-                <MenuItem icon={<Plus />} onSelect={() => useUI.getState().openNewSession({ projectId })}>
-                  New session with options…
-                </MenuItem>
+                {scope.kind === "project" && (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem icon={<Plus />} onSelect={() => useUI.getState().openNewSession({ projectId: scope.project.id })}>
+                      New session with options…
+                    </MenuItem>
+                  </>
+                )}
               </MenuContent>
             </Menu>
           )}
@@ -446,11 +623,11 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
       </div>
 
       {/* Panes */}
-      <div className={cn("flex min-h-0 flex-1", split && "gap-2 p-2")}>
+      <div className="flex min-h-0 flex-1 gap-2 p-2">
         {layout.panes.map((id, i) => (
           <Pane
             key={i}
-            project={project}
+            scope={scope}
             session={mine.find((s) => s.id === id)}
             history={history}
             focused={i === layout.focus}
@@ -460,6 +637,8 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
           />
         ))}
       </div>
+
+      <StatusBar scope={scope} />
     </div>
   );
 }

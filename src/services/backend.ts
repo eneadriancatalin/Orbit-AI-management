@@ -14,6 +14,7 @@ import type {
   AppInfo,
   ChangedFile,
   FileDiff,
+  Group,
   Project,
   Session,
   SessionEvent,
@@ -54,6 +55,14 @@ export const api = {
   addProject: (path: string) => call<Project>("project_add", { path }),
   updateProject: (id: string, patch: { name?: string; pinned?: boolean }) => call<Project>("project_update", { id, ...patch }),
   removeProject: (id: string) => call<void>("project_remove", { id }),
+  async groups(): Promise<Group[]> {
+    if (!runtime.isDesktop) return (await preview()).mockGroups;
+    return call("groups_list");
+  },
+  createGroup: (name: string, projectIds: string[]) => call<Group>("group_create", { name, projectIds }),
+  renameGroup: (id: string, name: string) => call<Group>("group_rename", { id, name }),
+  deleteGroup: (id: string) => call<void>("group_delete", { id }),
+  setProjectGroup: (id: string, groupId: string | null) => call<Project>("project_set_group", { id, groupId }),
   async projectIcon(id: string): Promise<string | null> {
     if (!runtime.isDesktop) return null;
     return call("project_icon", { id });

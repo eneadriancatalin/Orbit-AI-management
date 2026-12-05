@@ -59,6 +59,11 @@ pub trait AgentAdapter: Send + Sync {
         false
     }
     fn build_args(&self, o: &LaunchOptions) -> BuiltArgs;
+    /// Arguments that give the agent access to one more folder (group
+    /// sessions). `None` when the agent has no such option.
+    fn extra_dir_args(&self, _dir: &str) -> Option<Vec<String>> {
+        None
+    }
 }
 
 fn model_args(flag: &str, model: &Option<String>) -> Vec<String> {
@@ -87,6 +92,9 @@ impl AgentAdapter for ClaudeCode {
     fn install_hint(&self) -> &'static str { "npm install -g @anthropic-ai/claude-code" }
     fn docs_url(&self) -> &'static str { "https://docs.claude.com/en/docs/claude-code" }
     fn assigns_session_id(&self) -> bool { true }
+    // `--add-dir=<dir>` (not two args): the option is variadic and would
+    // otherwise swallow the prompt that follows.
+    fn extra_dir_args(&self, dir: &str) -> Option<Vec<String>> { Some(vec![format!("--add-dir={dir}")]) }
     fn build_args(&self, o: &LaunchOptions) -> BuiltArgs {
         let mut args = model_args("--model", &o.model);
         match &o.mode {
@@ -122,6 +130,7 @@ impl AgentAdapter for Codex {
     }
     fn install_hint(&self) -> &'static str { "npm install -g @openai/codex" }
     fn docs_url(&self) -> &'static str { "https://github.com/openai/codex" }
+    fn extra_dir_args(&self, dir: &str) -> Option<Vec<String>> { Some(vec![format!("--add-dir={dir}")]) }
     fn build_args(&self, o: &LaunchOptions) -> BuiltArgs {
         let mut args: Vec<String> = Vec::new();
         if matches!(o.mode, LaunchMode::ContinueLast) {
@@ -150,6 +159,7 @@ impl AgentAdapter for Gemini {
     }
     fn install_hint(&self) -> &'static str { "npm install -g @google/gemini-cli" }
     fn docs_url(&self) -> &'static str { "https://geminicli.com/docs/cli/cli-reference/" }
+    fn extra_dir_args(&self, dir: &str) -> Option<Vec<String>> { Some(vec![format!("--include-directories={dir}")]) }
     fn build_args(&self, o: &LaunchOptions) -> BuiltArgs {
         let mut args = model_args("-m", &o.model);
         if matches!(o.mode, LaunchMode::ContinueLast) {

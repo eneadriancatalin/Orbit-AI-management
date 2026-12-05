@@ -359,8 +359,13 @@ struct Launch {
     pending_prompt: Option<String>,
 }
 
-fn build_launch(agent: &AgentDto, target: &agents::LaunchTarget, mode: LaunchMode, prompt: Option<String>, model: Option<String>, agent_session_id: Option<String>) -> Launch {
+fn build_launch(agent: &AgentDto, target: &agents::LaunchTarget, mode: LaunchMode, prompt: Option<String>, model: Option<String>, agent_session_id: Option<String>, extra_dirs: &[String]) -> Launch {
     let mut args = target.prefix_args.clone();
+    if let Some(adapter) = agents::adapter_for(&agent.id) {
+        for d in extra_dirs {
+            args.extend(adapter.extra_dir_args(d).unwrap_or_default());
+        }
+    }
     let (built_args, prompt_in_args) = match agents::adapter_for(&agent.id) {
         Some(adapter) => {
             let b = adapter.build_args(&LaunchOptions {
@@ -379,6 +384,72 @@ fn build_launch(agent: &AgentDto, target: &agents::LaunchTarget, mode: LaunchMod
     Launch { program: target.program.clone(), args, pending_prompt: if prompt_in_args { None } else { prompt } }
 }
 
+/// The anchor project (working directory) of a group and the other member
+/// folders the agent is given access to.
+fn group_dirs(state: &AppState, group_id: &str, agent: &AgentDto, target: &agents::LaunchTarget) -> AppResult<(ProjectRow, Vec<String>)> {
+    let members: Vec<ProjectRow> = { db::group_members(&state.db.lock().unwrap(), group_id)? }
+        .into_iter()
+        .filter(|p| Path::new(&p.path).is_dir())
+        .collect();
+    let adapter = agents::adapter_for(&agent.id);
+    if adapter.as_ref().and_then(|a| a.extra_dir_args("x")).is_none() || target.via_shell {
+        return Err(AppError::Invalid(format!("{} can't work across several folders. Use Claude Code for group agents.", agent.name)));
+    }
+    let mut it = members.into_iter();
+    let anchor = it.next().ok_or_else(|| AppError::Invalid("This group has no projects (or their folders are missing).".into()))?;
+    Ok((anchor, it.map(|p| p.path).collect()))
+}
+
+#[tauri::command]
+pub async fn groups_list(state: State<'_, AppState>) -> AppResult<Vec<GroupRow>> {
+    db::list_groups(&state.db.lock().unwrap())
+}
+
+fn group_name(name: &str) -> AppResult<String> {
+    let n = name.trim();
+    if n.is_empty() || n.chars().count() > 60 {
+        return Err(AppError::Invalid("Group names need 1–60 characters.".into()));
+    }
+    Ok(n.to_string())
+}
+
+#[tauri::command]
+pub async fn group_create(state: State<'_, AppState>, name: String, project_ids: Vec<String>) -> AppResult<GroupRow> {
+    let name = group_name(&name)?;
+    let c = state.db.lock().unwrap();
+    let g = db::insert_group(&c, &name)?;
+    for id in &project_ids {
+        db::set_project_group(&c, id, Some(&g.id))?;
+    }
+    Ok(g)
+}
+
+#[tauri::command]
+pub async fn group_rename(state: State<'_, AppState>, id: String, name: String) -> AppResult<GroupRow> {
+    let name = group_name(&name)?;
+    db::rename_group(&state.db.lock().unwrap(), &id, &name)
+}
+
+#[tauri::command]
+pub async fn group_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let c = state.db.lock().unwrap();
+    let live = db::list_sessions(&c)?.into_iter().any(|s| s.group_id.as_deref() == Some(id.as_str()) && state.pm.is_live(&s.id));
+    if live {
+        return Err(AppError::Invalid("Stop the group's running agents first.".into()));
+    }
+    db::delete_group(&c, &id)
+}
+
+#[tauri::command]
+pub async fn project_set_group(state: State<'_, AppState>, id: String, group_id: Option<String>) -> AppResult<ProjectDto> {
+    let c = state.db.lock().unwrap();
+    if let Some(g) = &group_id {
+        db::get_group(&c, g)?;
+    }
+    let row = db::set_project_group(&c, &id, group_id.as_deref())?;
+    Ok(project_dto(row))
+}
+
 #[tauri::command]
 pub async fn session_start(app: AppHandle, state: State<'_, AppState>, input: StartSessionInput) -> AppResult<SessionDto> {
     let title = input.title.trim();
@@ -392,10 +463,19 @@ pub async fn session_start(app: AppHandle, state: State<'_, AppState>, input: St
             return Err(AppError::Invalid("Invalid model name.".into()));
         }
     }
-    let project = { db::get_project(&state.db.lock().unwrap(), &input.project_id)? };
+    let (agent, target) = agent_target(&state, &input.agent_id)?;
+    let (project, extra_dirs) = match input.group_id.as_deref() {
+        Some(gid) => {
+            if input.use_worktree {
+                return Err(AppError::Invalid("Group agents run in the projects themselves, not in worktrees.".into()));
+            }
+            let dirs = group_dirs(&state, gid, &agent, &target)?;
+            (dirs.0, dirs.1)
+        }
+        None => ({ db::get_project(&state.db.lock().unwrap(), &input.project_id)? }, Vec::new()),
+    };
     let project_path = PathBuf::from(&project.path);
     process::validate_cwd(&project_path)?;
-    let (agent, target) = agent_target(&state, &input.agent_id)?;
 
     let session_id = db::new_id();
     let is_repo = git::is_repo(&project_path);
@@ -438,7 +518,7 @@ pub async fn session_start(app: AppHandle, state: State<'_, AppState>, input: St
 
     let assigns = agents::adapter_for(&agent.id).map(|a| a.assigns_session_id()).unwrap_or(false);
     let agent_session_id = if assigns { Some(db::new_id()) } else { None };
-    let launch = build_launch(&agent, &target, LaunchMode::New, input.prompt.clone().filter(|p| !p.trim().is_empty()), input.model.clone().filter(|m| !m.is_empty()), agent_session_id.clone());
+    let launch = build_launch(&agent, &target, LaunchMode::New, input.prompt.clone().filter(|p| !p.trim().is_empty()), input.model.clone().filter(|m| !m.is_empty()), agent_session_id.clone(), &extra_dirs);
 
     let ts = db::now();
     let row = SessionRow {
@@ -459,6 +539,7 @@ pub async fn session_start(app: AppHandle, state: State<'_, AppState>, input: St
         started_at: ts.clone(),
         ended_at: None,
         last_activity_at: ts,
+        group_id: input.group_id.clone(),
     };
     {
         db::insert_session(&state.db.lock().unwrap(), &row)?;
@@ -536,7 +617,11 @@ pub async fn session_resume(app: AppHandle, state: State<'_, AppState>, id: Stri
     } else {
         None
     };
-    let launch = build_launch(&agent, &target, launch_mode, None, row.model.clone(), new_sid.clone());
+    let extra_dirs = match row.group_id.as_deref() {
+        Some(gid) => group_dirs(&state, gid, &agent, &target)?.1,
+        None => Vec::new(),
+    };
+    let launch = build_launch(&agent, &target, launch_mode, None, row.model.clone(), new_sid.clone(), &extra_dirs);
     if let Some(sid) = &new_sid {
         state.db.lock().unwrap().execute("UPDATE session SET agent_session_id = ?2 WHERE id = ?1", rusqlite::params![id, sid])?;
     }

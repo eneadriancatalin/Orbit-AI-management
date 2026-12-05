@@ -10,6 +10,15 @@ pub struct ProjectRow {
     pub pinned: bool,
     pub created_at: String,
     pub updated_at: String,
+    pub group_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRow {
+    pub id: String,
+    pub name: String,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -105,6 +114,8 @@ pub struct SessionRow {
     pub started_at: String,
     pub ended_at: Option<String>,
     pub last_activity_at: String,
+    /// Set for a group session: the agent sees every project in the group.
+    pub group_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -162,6 +173,10 @@ pub struct FileDiff {
 #[serde(rename_all = "camelCase")]
 pub struct StartSessionInput {
     pub project_id: String,
+    /// Start a group session instead: `project_id` is then ignored and the
+    /// group's first project is used as the working directory.
+    #[serde(default)]
+    pub group_id: Option<String>,
     pub agent_id: String,
     pub title: String,
     pub prompt: Option<String>,

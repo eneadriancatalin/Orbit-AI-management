@@ -23,7 +23,10 @@ export function useGlobalShortcuts() {
         e.preventDefault();
         const r = ui.route;
         const ws = useWorkspace.getState();
-        const pid = r.kind === "project" ? r.projectId : r.kind === "session" ? ws.sessions.find((s) => s.id === r.sessionId)?.projectId : ws.projects[0]?.id;
+        const ses = r.kind === "session" ? ws.sessions.find((s) => s.id === r.sessionId) : undefined;
+        const gid = r.kind === "group" ? r.groupId : ses?.groupId;
+        if (gid) { ui.navigate({ kind: "group", groupId: gid, fresh: true }); return; }
+        const pid = r.kind === "project" ? r.projectId : ses ? ses.projectId : ws.projects[0]?.id;
         if (pid) ui.navigate({ kind: "project", projectId: pid, fresh: true });
         return;
       }

@@ -81,6 +81,17 @@ const MIGRATIONS: &[&str] = &[
         value TEXT NOT NULL
     );
     "#,
+    // 2 — project groups: projects can belong to one group; a group session
+    // runs one agent with access to every project folder in the group.
+    r#"
+    CREATE TABLE project_group (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        created_at  TEXT NOT NULL
+    );
+    ALTER TABLE project ADD COLUMN group_id TEXT REFERENCES project_group(id) ON DELETE SET NULL;
+    ALTER TABLE session ADD COLUMN group_id TEXT REFERENCES project_group(id) ON DELETE SET NULL;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -125,6 +136,7 @@ fn row_project(r: &Row) -> rusqlite::Result<ProjectRow> {
         name: r.get("name")?,
         path: r.get("path")?,
         pinned: r.get::<_, i64>("pinned")? != 0,
+        group_id: r.get("group_id")?,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
     })
@@ -171,6 +183,56 @@ pub fn update_project(c: &Connection, id: &str, name: Option<&str>, pinned: Opti
 pub fn delete_project(c: &Connection, id: &str) -> AppResult<()> {
     c.execute("DELETE FROM project WHERE id = ?1", [id])?;
     Ok(())
+}
+
+/* ------------------------------ groups ------------------------------ */
+
+pub fn list_groups(c: &Connection) -> AppResult<Vec<GroupRow>> {
+    let mut st = c.prepare("SELECT id, name, created_at FROM project_group ORDER BY name COLLATE NOCASE")?;
+    let rows = st
+        .query_map([], |r| Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)? }))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+pub fn get_group(c: &Connection, id: &str) -> AppResult<GroupRow> {
+    c.query_row("SELECT id, name, created_at FROM project_group WHERE id = ?1", [id], |r| {
+        Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)? })
+    })
+    .optional()?
+    .ok_or_else(|| AppError::NotFound(format!("group {id}")))
+}
+
+pub fn insert_group(c: &Connection, name: &str) -> AppResult<GroupRow> {
+    let id = new_id();
+    c.execute("INSERT INTO project_group (id, name, created_at) VALUES (?1, ?2, ?3)", params![id, name, now()])?;
+    get_group(c, &id)
+}
+
+pub fn rename_group(c: &Connection, id: &str, name: &str) -> AppResult<GroupRow> {
+    c.execute("UPDATE project_group SET name = ?2 WHERE id = ?1", params![id, name])?;
+    get_group(c, id)
+}
+
+/// Deletes the group only: its projects stay, ungrouped; its sessions stay
+/// in history under their first project.
+pub fn delete_group(c: &Connection, id: &str) -> AppResult<()> {
+    c.execute("UPDATE project SET group_id = NULL WHERE group_id = ?1", [id])?;
+    c.execute("UPDATE session SET group_id = NULL WHERE group_id = ?1", [id])?;
+    c.execute("DELETE FROM project_group WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+pub fn set_project_group(c: &Connection, project_id: &str, group_id: Option<&str>) -> AppResult<ProjectRow> {
+    c.execute("UPDATE project SET group_id = ?2, updated_at = ?3 WHERE id = ?1", params![project_id, group_id, now()])?;
+    get_project(c, project_id)
+}
+
+/// Projects in a group, by name (the first one anchors group sessions).
+pub fn group_members(c: &Connection, group_id: &str) -> AppResult<Vec<ProjectRow>> {
+    let mut st = c.prepare("SELECT * FROM project WHERE group_id = ?1 ORDER BY name COLLATE NOCASE")?;
+    let rows = st.query_map([group_id], row_project)?.collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
 }
 
 /* ------------------------------ agents ------------------------------ */
@@ -245,6 +307,7 @@ fn row_session(r: &Row) -> rusqlite::Result<SessionRow> {
         started_at: r.get("started_at")?,
         ended_at: r.get("ended_at")?,
         last_activity_at: r.get("last_activity_at")?,
+        group_id: r.get("group_id")?,
     })
 }
 
@@ -263,12 +326,12 @@ pub fn get_session(c: &Connection, id: &str) -> AppResult<SessionRow> {
 pub fn insert_session(c: &Connection, s: &SessionRow) -> AppResult<()> {
     c.execute(
         "INSERT INTO session (id, project_id, agent_id, title, status, working_directory, process_id, git_branch,
-            base_branch, worktree_path, model, initial_prompt, agent_session_id, exit_code, started_at, ended_at, last_activity_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            base_branch, worktree_path, model, initial_prompt, agent_session_id, exit_code, started_at, ended_at, last_activity_at, group_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             s.id, s.project_id, s.agent_id, s.title, s.status, s.working_directory, s.process_id, s.git_branch,
             s.base_branch, s.worktree_path, s.model, s.initial_prompt, s.agent_session_id, s.exit_code,
-            s.started_at, s.ended_at, s.last_activity_at
+            s.started_at, s.ended_at, s.last_activity_at, s.group_id
         ],
     )?;
     Ok(())

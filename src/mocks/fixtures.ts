@@ -6,7 +6,7 @@
  * `src/services/backend.ts` may import it; the UI shows a "Preview data"
  * badge whenever these fixtures are the data source.
  */
-import type { Agent, AgentCapabilities, Project, Session, SessionEvent } from "@/types/domain";
+import type { Agent, AgentCapabilities, Group, Project, Session, SessionEvent } from "@/types/domain";
 
 const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
@@ -55,7 +55,12 @@ export const mockProjects: Project[] = [
   project("proj-orbit", "orbit", "D:/work/orbit", "main", 4),
   project("proj-billing", "billing-service", "D:/work/billing-service", "feat/invoices-v2", 2),
   project("proj-scripts", "ops-scripts", "D:/work/ops-scripts", null),
+  { ...project("proj-shop", "shop.example.com", "D:/sites/shop", "main", 1), groupId: "grp-sites" },
+  { ...project("proj-blog", "blog.example.com", "D:/sites/blog", "main"), groupId: "grp-sites" },
+  { ...project("proj-docs", "docs.example.com", "D:/sites/docs", "main"), groupId: "grp-sites" },
 ];
+
+export const mockGroups: Group[] = [{ id: "grp-sites", name: "Satellite sites", createdAt: ago(5000) }];
 
 const session = (
   id: string,
@@ -100,6 +105,7 @@ export const mockSessions: Session[] = [
   }),
   session("ses-3", "proj-billing", "claude-code", "Fix flaky webhook test", "error", 140, { exitCode: 101 }),
   session("ses-4", "proj-orbit", "claude-code", "Command palette", "completed", 300),
+  session("ses-5", "proj-blog", "claude-code", "Check all sites share the same structure", "running", 12, { groupId: "grp-sites" }),
 ];
 
 export const mockEvents: SessionEvent[] = [
@@ -110,5 +116,22 @@ export const mockEvents: SessionEvent[] = [
 ];
 
 export const mockTerminalTranscript: Record<string, string[]> = {
+  "ses-5": [
+    "[2m$ claude --add-dir=D:/sites/docs --add-dir=D:/sites/shop[0m",
+    "",
+    "[1m> Check that all projects have the same structure and list the differences[0m",
+    "",
+    "[32m●[0m Listing D:/sites/blog, D:/sites/docs, D:/sites/shop",
+    "[32m●[0m Comparing package.json, next.config.ts, src/app/",
+    "",
+    "  [1mSame in all 3:[0m src/app layout, tailwind config, eslint setup",
+    "",
+    "  [1mDifferences:[0m",
+    "  [33m•[0m shop.example.com has [36msrc/lib/cart.ts[0m (only there, expected)",
+    "  [33m•[0m docs.example.com is missing [36mpublic/robots.txt[0m",
+    "  [33m•[0m blog.example.com uses next 15.2, the others 15.4",
+    "",
+    "[33m●[0m Want me to add robots.txt to docs and align the next version?",
+  ],
   "ses-1": ["\x1b[2m$ claude\x1b[0m", "", "\x1b[32m●\x1b[0m Reading src-tauri/src/lib.rs", "\x1b[33m●\x1b[0m Running cargo check …"],
 };
