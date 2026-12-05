@@ -75,6 +75,65 @@ async function copySelection(term: Terminal) {
   if (sel) await navigator.clipboard.writeText(sel);
 }
 
+/**
+ * Pixel-smooth wheel scrolling. xterm only draws whole rows, so a wheel step
+ * jumps line by line even with its own smoothing. Here the scroll position is
+ * kept in pixels: whole rows go to xterm, the remainder shifts the screen with
+ * a transform, and each gesture settles on a row boundary.
+ */
+function smoothWheel(term: Terminal, host: HTMLElement) {
+  let pos = 0; // px from the top of the buffer
+  let target = 0;
+  let frame = 0;
+  let last = 0;
+  const screen = () => term.element?.querySelector<HTMLElement>(".xterm-screen") ?? null;
+  const rowH = () => (screen()?.clientHeight || 0) / term.rows || 16;
+  const maxPx = () => term.buffer.active.baseY * rowH();
+
+  const apply = () => {
+    const h = rowH();
+    const line = Math.min(Math.floor(pos / h + 1e-4), term.buffer.active.baseY);
+    if (term.buffer.active.viewportY !== line) term.scrollToLine(line);
+    const el = screen();
+    if (el) el.style.transform = pos - line * h > 0.5 ? `translateY(${-(pos - line * h)}px)` : "";
+  };
+  const step = (now: number) => {
+    const dt = Math.min(48, now - (last || now));
+    last = now;
+    pos += (target - pos) * (1 - Math.exp(-dt / 55));
+    if (Math.abs(target - pos) < 0.5) pos = target;
+    apply();
+    frame = pos === target ? 0 : requestAnimationFrame(step);
+  };
+
+  host.style.overflow = "hidden";
+  // Capture phase: xterm's own scrollbar would otherwise scroll as well.
+  host.addEventListener("wheel", (ev) => {
+    // Apps that use the mouse (full-screen TUIs) get the wheel themselves.
+    if (ev.ctrlKey || term.modes.mouseTrackingMode !== "none" || term.buffer.active.type === "alternate") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const h = rowH();
+    if (!frame) pos = target = term.buffer.active.viewportY * h;
+    const dy = ev.deltaMode === 1 ? ev.deltaY * h : ev.deltaMode === 2 ? ev.deltaY * term.rows * h : ev.deltaY;
+    // Settle on a row boundary so text never rests half-cut.
+    target = Math.max(0, Math.min(maxPx(), Math.round((target + dy * (ev.altKey ? 5 : 1)) / h) * h));
+    if (!frame && target !== pos) {
+      last = 0;
+      frame = requestAnimationFrame(step);
+    }
+  }, { capture: true, passive: false });
+  // Output, typing or the scrollbar moved the view: drop any pending glide.
+  term.onScroll(() => {
+    if (frame && Math.abs(term.buffer.active.viewportY - Math.floor(pos / rowH() + 1e-4)) > 1) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      const el = screen();
+      if (el) el.style.transform = "";
+    }
+  });
+}
+
 export function getTerminal(sessionId: string): TermEntry {
   const existing = entries.get(sessionId);
   if (existing) return existing;
@@ -88,9 +147,6 @@ export function getTerminal(sessionId: string): TermEntry {
     cursorStyle: s["terminal.cursorStyle"],
     cursorBlink: s["terminal.cursorBlink"],
     scrollback: s["terminal.scrollback"],
-    // The wheel glides instead of jumping line by line.
-    smoothScrollDuration: 125,
-    scrollSensitivity: 2,
     allowProposedApi: true,
     convertEol: false,
     macOptionIsMeta: true,
@@ -128,6 +184,7 @@ export function getTerminal(sessionId: string): TermEntry {
   host.style.width = "100%";
   host.style.height = "100%";
   term.open(host);
+  smoothWheel(term, host);
 
   // Clipboard: Ctrl/Cmd+C copies a selection (otherwise sends ^C to the agent),
   // Ctrl/Cmd+V and Ctrl+Shift+V paste.
