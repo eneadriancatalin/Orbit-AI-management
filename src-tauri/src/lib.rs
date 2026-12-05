@@ -109,6 +109,7 @@ pub fn run() {
             commands::group_create,
             commands::group_rename,
             commands::group_delete,
+            commands::group_set_parent,
             commands::project_set_group,
             commands::shell_integration_get,
             commands::shell_integration_set,

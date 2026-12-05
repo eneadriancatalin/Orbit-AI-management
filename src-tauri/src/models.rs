@@ -19,6 +19,8 @@ pub struct GroupRow {
     pub id: String,
     pub name: String,
     pub created_at: String,
+    /// The group this one is nested in, if any.
+    pub parent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]

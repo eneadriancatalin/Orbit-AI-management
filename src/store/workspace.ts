@@ -24,8 +24,10 @@ interface WorkspaceState {
   addProject: (defaultPath?: string) => Promise<Project | null>;
   updateProject: (id: string, patch: { name?: string; pinned?: boolean }) => Promise<void>;
   removeProject: (id: string) => Promise<void>;
-  /** Create a group, or update one: name and exactly these member projects. */
-  saveGroup: (input: { id?: string; name: string; projectIds: string[] }) => Promise<Group>;
+  /** Create a group, or update one: name and exactly these member projects and subgroups. */
+  saveGroup: (input: { id?: string; name: string; projectIds: string[]; childGroupIds?: string[]; parentId?: string | null }) => Promise<Group>;
+  /** Nest a group in another one, or move it to the top level (null). */
+  setGroupParent: (id: string, parentId: string | null) => Promise<void>;
   deleteGroup: (id: string) => Promise<void>;
   setProjectGroup: (projectId: string, groupId: string | null) => Promise<void>;
   startSession: (input: StartSessionInput) => Promise<Session>;
@@ -127,7 +129,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({ projects: s.projects.filter((p) => p.id !== id), sessions: s.sessions.filter((x) => x.projectId !== id) }));
   },
 
-  saveGroup: async ({ id, name, projectIds }) => {
+  saveGroup: async ({ id, name, projectIds, childGroupIds = [], parentId = null }) => {
     let group: Group;
     if (id) {
       group = await api.renameGroup(id, name);
@@ -136,8 +138,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         if (want && p.groupId !== id) await api.setProjectGroup(p.id, id);
         if (!want && p.groupId === id) await api.setProjectGroup(p.id, null);
       }
+      for (const g of get().groups) {
+        if (g.id === id) continue;
+        const want = childGroupIds.includes(g.id);
+        if (want && g.parentId !== id) await api.setGroupParent(g.id, id);
+        if (!want && g.parentId === id) await api.setGroupParent(g.id, null);
+      }
     } else {
-      group = await api.createGroup(name, projectIds);
+      group = await api.createGroup(name, projectIds, childGroupIds, parentId);
     }
     const [projects, groups] = await Promise.all([api.projects(), api.groups()]);
     set({ projects, groups });
@@ -148,6 +156,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await api.deleteGroup(id);
     const [projects, groups, sessions] = await Promise.all([api.projects(), api.groups(), api.sessions()]);
     set({ projects, groups, sessions });
+  },
+
+  setGroupParent: async (id, parentId) => {
+    await api.setGroupParent(id, parentId);
+    set({ groups: await api.groups() });
   },
 
   setProjectGroup: async (projectId, groupId) => {

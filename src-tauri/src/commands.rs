@@ -597,14 +597,28 @@ fn group_name(name: &str) -> AppResult<String> {
 }
 
 #[tauri::command]
-pub async fn group_create(state: State<'_, AppState>, name: String, project_ids: Vec<String>) -> AppResult<GroupRow> {
+pub async fn group_create(
+    state: State<'_, AppState>,
+    name: String,
+    project_ids: Vec<String>,
+    child_group_ids: Option<Vec<String>>,
+    parent_id: Option<String>,
+) -> AppResult<GroupRow> {
     let name = group_name(&name)?;
     let c = state.db.lock().unwrap();
-    let g = db::insert_group(&c, &name)?;
+    let g = db::insert_group(&c, &name, parent_id.as_deref())?;
     for id in &project_ids {
         db::set_project_group(&c, id, Some(&g.id))?;
     }
-    Ok(g)
+    for id in child_group_ids.unwrap_or_default() {
+        db::set_group_parent(&c, &id, Some(&g.id))?;
+    }
+    db::get_group(&c, &g.id)
+}
+
+#[tauri::command]
+pub async fn group_set_parent(state: State<'_, AppState>, id: String, parent_id: Option<String>) -> AppResult<GroupRow> {
+    db::set_group_parent(&state.db.lock().unwrap(), &id, parent_id.as_deref())
 }
 
 #[tauri::command]

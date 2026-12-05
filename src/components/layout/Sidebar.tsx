@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { ChevronRight, FolderOpen, LayoutDashboard, Layers, LogOut, MessageSquare, Pencil, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { ArrowUpLeft, ChevronRight, FolderOpen, LayoutDashboard, Layers, LogOut, MessageSquare, Pencil, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
 import { openFree, useFreeProjectId } from "@/features/free/free";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
@@ -16,6 +16,7 @@ import { isLive } from "@/store/workspace";
 import type { Group, Project, Session } from "@/types/domain";
 import { UpdateButton } from "@/features/update/UpdateButton";
 import { useT } from "@/lib/i18n";
+import { allMembers, childGroups, subtreeIds } from "@/lib/groups";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
@@ -60,7 +61,7 @@ function Activity({ list }: { list?: Session[] }) {
   );
 }
 
-function LiveSessions({ list, indent }: { list?: Session[]; indent: string }) {
+function LiveSessions({ list, indent }: { list?: Session[]; indent: number }) {
   const openSession = useUI((s) => s.openSession);
   const t = useT();
   return (
@@ -70,7 +71,8 @@ function LiveSessions({ list, indent }: { list?: Session[]; indent: string }) {
           key={s.id}
           onClick={() => openSession(s.id)}
           title={s.initialPrompt ?? s.title}
-          className={cn("flex h-7 items-center gap-2 rounded-md px-2 text-left text-label-12 text-gray-900 hover:bg-gray-a100 hover:text-gray-1000", indent)}
+          style={{ marginLeft: indent }}
+          className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-label-12 text-gray-900 hover:bg-gray-a100 hover:text-gray-1000"
         >
           <StatusDot status={s.status} className="size-1.5" />
           <span className="min-w-0 flex-1 truncate">{s.title}</span>
@@ -88,11 +90,12 @@ function LiveSessions({ list, indent }: { list?: Session[]; indent: string }) {
   );
 }
 
-function Row({ active, onClick, title, children, className }: { active: boolean; onClick: () => void; title?: string; children: ReactNode; className?: string }) {
+function Row({ active, onClick, title, children, className, style }: { active: boolean; onClick: () => void; title?: string; children: ReactNode; className?: string; style?: CSSProperties }) {
   return (
     <button
       onClick={onClick}
       title={title}
+      style={style}
       className={cn(
         "group relative flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-label-14 transition-colors",
         active
@@ -123,15 +126,17 @@ export function Sidebar() {
 
   // Drag & drop: drag a project onto a group to move it there, onto another
   // ungrouped project to make a new group with both, or out to ungroup it.
-  const [dragId, setDragId] = useState<string | null>(null);
+  // Drag a group onto another group to nest it, or out to the top level.
+  const [drag, setDrag] = useState<{ kind: "p" | "g"; id: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const dragged = dragId ? projects.find((p) => p.id === dragId) : undefined;
+  const dragged = drag?.kind === "p" ? projects.find((p) => p.id === drag.id) : undefined;
+  const draggedGroup = drag?.kind === "g" ? groups.find((g) => g.id === drag.id) : undefined;
   const endDrag = () => {
-    setDragId(null);
+    setDrag(null);
     setOver(null);
   };
-  const dropZone = (key: string, accepts: boolean, onDrop: (p: Project) => void) =>
-    accepts && dragged
+  const dropZone = (key: string, accepts: boolean, onDrop: () => void) =>
+    accepts && drag
       ? {
           onDragOver: (e: DragEvent) => {
             e.preventDefault();
@@ -145,9 +150,8 @@ export function Sidebar() {
           onDrop: (e: DragEvent) => {
             e.preventDefault();
             e.stopPropagation();
-            const p = dragged;
             endDrag();
-            onDrop(p);
+            onDrop();
           },
         }
       : {};
@@ -158,6 +162,16 @@ export function Sidebar() {
       .then(() => {
         if (g && collapsed[g.id]) toggleGroupCollapsed(g.id);
         toast.success(g ? `${p.name} → ${g.name}` : t("{name} is no longer in a group", { name: p.name }));
+      })
+      .catch(err);
+  };
+  const nest = (g: Group, parent: Group | null) => {
+    void useWorkspace
+      .getState()
+      .setGroupParent(g.id, parent?.id ?? null)
+      .then(() => {
+        if (parent && collapsed[parent.id]) toggleGroupCollapsed(parent.id);
+        toast.success(parent ? `${g.name} → ${parent.name}` : t("{name} is now a top-level group", { name: g.name }));
       })
       .catch(err);
   };
@@ -183,7 +197,10 @@ export function Sidebar() {
     return m;
   }, [projects]);
   // Order on screen = order for Ctrl+1…9.
-  const ordered = useMemo(() => [...ungrouped, ...groups.flatMap((g) => (collapsed[g.id] ? [] : (members[g.id] ?? [])))], [ungrouped, groups, members, collapsed]);
+  const ordered = useMemo(() => {
+    const walk = (g: Group): Project[] => (collapsed[g.id] ? [] : [...childGroups(groups, g.id).flatMap(walk), ...(members[g.id] ?? [])]);
+    return [...ungrouped, ...childGroups(groups, null).flatMap(walk)];
+  }, [ungrouped, groups, members, collapsed]);
 
   // Ctrl+1…9 switches projects (also while typing in a terminal).
   useEffect(() => {
@@ -217,7 +234,11 @@ export function Sidebar() {
     }
   };
 
-  const projectRow = (p: Project, inGroup: boolean) => {
+  /** Indent (px) of a row at nesting `level` (0 = top level). */
+  const pad = (level: number) => 10 + 18 * level;
+
+  const projectRow = (p: Project, level: number) => {
+    const inGroup = level > 0;
     const i = ordered.indexOf(p);
     const live = byProject[p.id];
     return (
@@ -229,13 +250,13 @@ export function Sidebar() {
               onDragStart={(e) => {
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData("text/plain", p.name);
-                setDragId(p.id);
+                setDrag({ kind: "p", id: p.id });
               }}
               onDragEnd={endDrag}
-              className={cn("rounded-md", dragId === p.id && "opacity-40", over === `p:${p.id}` && "shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
-              {...dropZone(`p:${p.id}`, !inGroup && !!dragged && dragged.id !== p.id && !dragged.groupId, (d) => openGroupDialog({ preselect: [p.id, d.id] }))}
+              className={cn("rounded-md", drag?.id === p.id && "opacity-40", over === `p:${p.id}` && "shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
+              {...dropZone(`p:${p.id}`, !inGroup && !!dragged && dragged.id !== p.id && !dragged.groupId, () => dragged && openGroupDialog({ preselect: [p.id, dragged.id] }))}
             >
-              <Row active={p.id === currentId} onClick={() => navigate({ kind: "project", projectId: p.id })} title={p.exists ? p.path : t("Folder not found: {path}", { path: p.path })} className={inGroup ? "pl-7" : undefined}>
+              <Row active={p.id === currentId} onClick={() => navigate({ kind: "project", projectId: p.id })} title={p.exists ? p.path : t("Folder not found: {path}", { path: p.path })} style={{ paddingLeft: pad(level) }}>
                 <ProjectIcon project={p} />
                 <span className={cn("min-w-0 flex-1 truncate", !p.exists && "text-gray-700 line-through")}>{p.name}</span>
                 <Activity list={live} />
@@ -278,26 +299,41 @@ export function Sidebar() {
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
-        <LiveSessions list={live} indent={inGroup ? "ml-10" : "ml-5"} />
+        <LiveSessions list={live} indent={20 + 20 * level} />
       </Fragment>
     );
   };
 
-  const groupBlock = (g: Group) => {
+  const groupBlock = (g: Group, depth: number): ReactNode => {
     const list = members[g.id] ?? [];
+    const subs = childGroups(groups, g.id);
+    const tree = subtreeIds(groups, g.id);
+    const all = allMembers(projects, groups, g.id);
     const open = !collapsed[g.id];
     const live = byGroup[g.id];
-    const anyLive = [...(live ?? []), ...list.flatMap((p) => byProject[p.id] ?? [])];
+    const anyLive = [...[...tree].flatMap((id) => byGroup[id] ?? []), ...all.flatMap((p) => byProject[p.id] ?? [])];
+    const accepts = dragged ? dragged.groupId !== g.id : !!draggedGroup && draggedGroup.parentId !== g.id && !subtreeIds(groups, draggedGroup.id).has(g.id);
+    const targets = groups.filter((x) => x.id !== g.parentId && !tree.has(x.id));
     return (
       <div
         key={g.id}
-        className={cn("mt-2 flex flex-col gap-0.5 rounded-lg transition-colors", over === `g:${g.id}` && "bg-blue-700/10 shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
-        {...dropZone(`g:${g.id}`, !!dragged && dragged.groupId !== g.id, (d) => moveTo(d, g))}
+        className={cn("flex flex-col gap-0.5 rounded-lg transition-colors", depth === 0 ? "mt-2" : "mt-0.5", drag?.id === g.id && "opacity-40", over === `g:${g.id}` && "bg-blue-700/10 shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
+        // A group that doesn't take the item keeps the drag from reaching the groups around it.
+        {...(accepts ? dropZone(`g:${g.id}`, true, () => (dragged ? moveTo(dragged, g) : draggedGroup && nest(draggedGroup, g))) : drag ? { onDragOver: (e: DragEvent) => e.stopPropagation() } : {})}
       >
         <ContextMenu>
           <ContextMenuTrigger asChild>
-            <div>
-              <Row active={g.id === currentGroup} onClick={() => navigate({ kind: "group", groupId: g.id })} title={t("{name}: one agent across {n} projects", { name: g.name, n: list.length })}>
+            <div
+              draggable
+              onDragStart={(e) => {
+                e.stopPropagation();
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", g.name);
+                setDrag({ kind: "g", id: g.id });
+              }}
+              onDragEnd={endDrag}
+            >
+              <Row active={g.id === currentGroup} onClick={() => navigate({ kind: "group", groupId: g.id })} title={t("{name}: one agent across {n} projects", { name: g.name, n: all.length })} style={{ paddingLeft: pad(depth) }}>
                 <span
                   role="button"
                   aria-label={open ? t("Collapse group") : t("Expand group")}
@@ -309,35 +345,56 @@ export function Sidebar() {
                 >
                   <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
                 </span>
-                <GroupIcons members={list} max={2} />
+                <GroupIcons members={all} max={2} />
                 <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
                 {!open && <Activity list={anyLive} />}
-                {(open || !anyLive.length) && <span className="shrink-0 font-mono text-[11px] text-gray-700">{list.length}</span>}
+                {(open || !anyLive.length) && <span className="shrink-0 font-mono text-[11px] text-gray-700">{all.length}</span>}
               </Row>
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent>
-            <ContextMenuItem icon={<Play />} onSelect={() => void startIn({ kind: "group", group: g, members: list })}>
+            <ContextMenuItem icon={<Play />} onSelect={() => void startIn({ kind: "group", group: g, members: all })}>
               {t("Start group agent")}
             </ContextMenuItem>
             <ContextMenuItem icon={<Pencil />} onSelect={() => openGroupDialog({ groupId: g.id })}>
               {t("Edit group…")}
             </ContextMenuItem>
+            <ContextMenuItem icon={<Plus />} onSelect={() => openGroupDialog({ parentId: g.id })}>
+              {t("New group inside…")}
+            </ContextMenuItem>
             <ContextMenuItem icon={<ChevronRight />} onSelect={() => toggleGroupCollapsed(g.id)}>
               {open ? t("Collapse") : t("Expand")}
             </ContextMenuItem>
+            {(targets.length > 0 || g.parentId) && <ContextMenuSeparator />}
+            {targets.map((x) => (
+              <ContextMenuItem key={x.id} icon={<Layers />} onSelect={() => nest(g, x)}>
+                {t("Move to {name}", { name: x.name })}
+              </ContextMenuItem>
+            ))}
+            {g.parentId && (
+              <ContextMenuItem icon={<ArrowUpLeft />} onSelect={() => nest(g, null)}>
+                {t("Move to top level")}
+              </ContextMenuItem>
+            )}
           </ContextMenuContent>
         </ContextMenu>
         {open && (
           <>
-            <LiveSessions list={live} indent="ml-5" />
-            {list.map((p) => projectRow(p, true))}
-            {list.length === 0 && <div className="py-1 pl-9 text-label-12 text-gray-700">{t("Empty: right-click → Edit group")}</div>}
+            <LiveSessions list={live} indent={20 + 18 * depth} />
+            {subs.map((x) => groupBlock(x, depth + 1))}
+            {list.map((p) => projectRow(p, depth + 1))}
+            {list.length === 0 && subs.length === 0 && (
+              <div className="py-1 text-label-12 text-gray-700" style={{ paddingLeft: pad(depth) + 26 }}>
+                {t("Empty: right-click → Edit group")}
+              </div>
+            )}
           </>
         )}
       </div>
     );
   };
+
+  const canUngroup = !!dragged?.groupId || !!draggedGroup?.parentId;
 
   return (
     <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-gray-a400 bg-bg-200">
@@ -389,20 +446,22 @@ export function Sidebar() {
 
       <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
         <div
-          className={cn("flex flex-col gap-0.5 rounded-lg transition-colors", dragged?.groupId && "min-h-9", over === "ungrouped" && "bg-blue-700/10 shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
-          {...dropZone("ungrouped", !!dragged?.groupId, (d) => moveTo(d, null))}
+          className={cn("flex flex-col gap-0.5 rounded-lg transition-colors", canUngroup && "min-h-9", over === "ungrouped" && "bg-blue-700/10 shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
+          {...dropZone("ungrouped", canUngroup, () => (dragged ? moveTo(dragged, null) : draggedGroup && nest(draggedGroup, null)))}
         >
-          {ungrouped.map((p) => projectRow(p, false))}
-          {dragged?.groupId && ungrouped.length === 0 && <div className="flex h-9 items-center px-2.5 text-label-12 text-gray-800">{t("Drop here to remove from the group")}</div>}
+          {ungrouped.map((p) => projectRow(p, 0))}
+          {canUngroup && ungrouped.length === 0 && (
+            <div className="flex h-9 items-center px-2.5 text-label-12 text-gray-800">{draggedGroup ? t("Drop here to move it to the top level") : t("Drop here to remove from the group")}</div>
+          )}
         </div>
-        {groups.map(groupBlock)}
-        {dragged && (
+        {childGroups(groups, null).map((g) => groupBlock(g, 0))}
+        {drag && (
           <div
             className={cn(
               "mt-2 flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-dashed border-gray-a600 text-label-13 text-gray-900 transition-colors",
               over === "new" && "border-blue-700 bg-blue-700/10 text-gray-1000",
             )}
-            {...dropZone("new", true, (d) => openGroupDialog({ preselect: [d.id] }))}
+            {...dropZone("new", true, () => openGroupDialog(dragged ? { preselect: [dragged.id] } : { preselectGroups: draggedGroup ? [draggedGroup.id] : [] }))}
           >
             <Layers className="size-4" /> {t("Drop to start a new group")}
           </div>

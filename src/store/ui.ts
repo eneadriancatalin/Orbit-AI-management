@@ -16,6 +16,8 @@ export type Route =
 
 export type ViewMode = "grid" | "list";
 export type SortKey = "activity" | "started" | "status" | "title";
+export type GroupDialogRequest = { groupId?: string; preselect?: string[]; preselectGroups?: string[]; parentId?: string };
+
 export type GroupKey = "none" | "project" | "agent" | "status";
 export type Theme = "dark" | "light" | "system";
 
@@ -54,13 +56,14 @@ interface UIState {
   layouts: Record<string, PaneLayout>;
   diffSessionId: string | null;
   confirm: ConfirmRequest | null;
-  /** Create/edit-group dialog: `groupId` to edit, `preselect` project ids for a new one. */
-  groupDialog: { groupId?: string; preselect?: string[] } | null;
+  /** Create/edit-group dialog: `groupId` to edit; for a new one, `preselect` project ids,
+   *  `preselectGroups` group ids to nest in it and `parentId` the group it goes in. */
+  groupDialog: GroupDialogRequest | null;
   collapsedGroups: Record<string, boolean>;
   renameProjectId: string | null;
   /** Image viewer: the image shown and the list it belongs to (for ← →). */
   imageView: { sessionId: string; path: string; list: string[] } | null;
-  openGroupDialog: (d: { groupId?: string; preselect?: string[] } | null) => void;
+  openGroupDialog: (d: GroupDialogRequest | null) => void;
   toggleGroupCollapsed: (id: string) => void;
 
   navigate: (r: Route) => void;

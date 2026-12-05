@@ -75,11 +75,13 @@ export interface ActivityInterval {
   end: string;
 }
 
-/** A named set of projects; a group agent works across all of them. */
+/** A named set of projects (and nested groups); a group agent works across all of them. */
 export interface Group {
   id: string;
   name: string;
   createdAt: string;
+  /** The group this one is nested in, if any. */
+  parentId?: string | null;
 }
 
 export interface ChangedFile {

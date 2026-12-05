@@ -37,6 +37,10 @@ const ro: Record<string, string> = {
   "New group…": "Grup nou…",
   "Drop here to remove from the group": "Plasează aici pentru a scoate din grup",
   "Drop to start a new group": "Plasează aici pentru un grup nou",
+  "Drop here to move it to the top level": "Plasează aici ca să devină grup principal",
+  "{name} is now a top-level group": "{name} este acum grup principal",
+  "New group inside…": "Grup nou în interior…",
+  "Move to top level": "Mută la nivel principal",
   "Add project": "Adaugă proiect",
   Settings: "Setări",
 
@@ -60,8 +64,14 @@ const ro: Record<string, string> = {
 
   // Group dialog
   "Delete the group “{name}”?": "Ștergi grupul „{name}”?",
-  "Only the group goes away. Its projects stay in ORBIT (ungrouped) and nothing on disk is touched.":
-    "Dispare doar grupul. Proiectele lui rămân în ORBIT (fără grup) și nimic de pe disc nu este atins.",
+  "Only the group goes away. Its projects and subgroups stay in ORBIT (ungrouped) and nothing on disk is touched.":
+    "Dispare doar grupul. Proiectele și subgrupurile lui rămân în ORBIT (fără grup) și nimic de pe disc nu este atins.",
+  "Only the group goes away. Its projects and subgroups move up into {name} and nothing on disk is touched.":
+    "Dispare doar grupul. Proiectele și subgrupurile lui urcă în {name} și nimic de pe disc nu este atins.",
+  "New group in {name}": "Grup nou în {name}",
+  Groups: "Grupuri",
+  "1 group": "1 grup",
+  "{n} groups": "{n} grupuri",
   "Delete group": "Șterge grupul",
   "Edit group": "Editează grupul",
   "New group": "Grup nou",

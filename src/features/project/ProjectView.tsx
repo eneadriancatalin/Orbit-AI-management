@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Bookmark,
   ChevronDown,
+  ChevronRight,
   Code2,
   Copy,
   Columns2,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Agent, Group, Project, Session } from "@/types/domain";
+import { allMembers, ancestors } from "@/lib/groups";
 import { useUI, type PaneLayout } from "@/store/ui";
 import { defaultTermSize, isLive, useWorkspace } from "@/store/workspace";
 import { duration, relativeTime } from "@/lib/format";
@@ -610,7 +612,8 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
   const project = useWorkspace((s) => (projectId ? s.projects.find((p) => p.id === projectId) : undefined));
   const group = useWorkspace((s) => (groupId ? s.groups.find((g) => g.id === groupId) : undefined));
   const projects = useWorkspace((s) => s.projects);
-  const members = useMemo(() => (groupId ? projects.filter((p) => p.groupId === groupId).sort((a, b) => a.name.localeCompare(b.name)) : []), [projects, groupId]);
+  const groups = useWorkspace((s) => s.groups);
+  const members = useMemo(() => (groupId ? allMembers(projects, groups, groupId) : []), [projects, groups, groupId]);
   const scope: Scope | null = group ? { kind: "group", group, members } : project ? { kind: "project", project } : null;
   const key = groupId ? `group:${groupId}` : (projectId ?? "");
 
@@ -754,6 +757,14 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
           ) : (
             <>
               <GroupIcons members={scope.members} />
+              {ancestors(groups, scope.group.id)
+                .reverse()
+                .map((a) => (
+                  <button key={a.id} onClick={() => useUI.getState().navigate({ kind: "group", groupId: a.id })} className="flex shrink-0 items-center gap-1 text-label-14 text-gray-900 hover:text-gray-1000">
+                    <span className="max-w-[140px] truncate">{a.name}</span>
+                    <ChevronRight className="size-3.5 text-gray-700" />
+                  </button>
+                ))}
               <span className="max-w-[220px] truncate text-label-14 font-medium">{scope.group.name}</span>
               <span className="rounded-full bg-gray-a200 px-2 py-0.5 text-label-12 text-gray-900">
                 {scope.members.length === 1 ? t("1 project") : t("{n} projects", { n: scope.members.length })}

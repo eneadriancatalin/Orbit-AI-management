@@ -13,6 +13,7 @@ import { Segmented } from "@/components/ui/primitives";
 import { StatusDot } from "@/components/ui/status";
 import { ProjectIcon } from "@/features/project/ProjectIcon";
 import { GroupIcons } from "@/features/project/ProjectView";
+import { allMembers } from "@/lib/groups";
 
 type Range = "today" | "7d" | "30d" | "all";
 const HOUR = 3600e3;
@@ -99,7 +100,7 @@ function useOwner() {
     const byId = new Map(projects.map((p) => [p.id, p]));
     return (s: Session): { key: string; name: string; icon: ReactNode } => {
       const g = s.groupId ? groups.find((x) => x.id === s.groupId) : undefined;
-      if (g) return { key: `g:${g.id}`, name: g.name, icon: <GroupIcons members={projects.filter((p) => p.groupId === g.id)} max={2} /> };
+      if (g) return { key: `g:${g.id}`, name: g.name, icon: <GroupIcons members={allMembers(projects, groups, g.id)} max={2} /> };
       const p = byId.get(s.projectId) as Project | undefined;
       return { key: s.projectId, name: p?.name ?? tr("Removed project"), icon: p ? <ProjectIcon project={p} /> : <Layers className="size-4" /> };
     };

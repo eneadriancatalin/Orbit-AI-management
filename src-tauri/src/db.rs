@@ -92,6 +92,11 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE project ADD COLUMN group_id TEXT REFERENCES project_group(id) ON DELETE SET NULL;
     ALTER TABLE session ADD COLUMN group_id TEXT REFERENCES project_group(id) ON DELETE SET NULL;
     "#,
+    // 3 — nested groups: a group can sit inside another group; a group agent
+    // sees the projects of the group and of every group nested in it.
+    r#"
+    ALTER TABLE project_group ADD COLUMN parent_id TEXT REFERENCES project_group(id) ON DELETE SET NULL;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -187,25 +192,25 @@ pub fn delete_project(c: &Connection, id: &str) -> AppResult<()> {
 
 /* ------------------------------ groups ------------------------------ */
 
+fn row_group(r: &Row) -> rusqlite::Result<GroupRow> {
+    Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, parent_id: r.get(3)? })
+}
+
 pub fn list_groups(c: &Connection) -> AppResult<Vec<GroupRow>> {
-    let mut st = c.prepare("SELECT id, name, created_at FROM project_group ORDER BY name COLLATE NOCASE")?;
-    let rows = st
-        .query_map([], |r| Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)? }))?
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut st = c.prepare("SELECT id, name, created_at, parent_id FROM project_group ORDER BY name COLLATE NOCASE")?;
+    let rows = st.query_map([], row_group)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
 pub fn get_group(c: &Connection, id: &str) -> AppResult<GroupRow> {
-    c.query_row("SELECT id, name, created_at FROM project_group WHERE id = ?1", [id], |r| {
-        Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)? })
-    })
-    .optional()?
-    .ok_or_else(|| AppError::NotFound(format!("group {id}")))
+    c.query_row("SELECT id, name, created_at, parent_id FROM project_group WHERE id = ?1", [id], row_group)
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("group {id}")))
 }
 
-pub fn insert_group(c: &Connection, name: &str) -> AppResult<GroupRow> {
+pub fn insert_group(c: &Connection, name: &str, parent_id: Option<&str>) -> AppResult<GroupRow> {
     let id = new_id();
-    c.execute("INSERT INTO project_group (id, name, created_at) VALUES (?1, ?2, ?3)", params![id, name, now()])?;
+    c.execute("INSERT INTO project_group (id, name, created_at, parent_id) VALUES (?1, ?2, ?3, ?4)", params![id, name, now(), parent_id])?;
     get_group(c, &id)
 }
 
@@ -214,10 +219,34 @@ pub fn rename_group(c: &Connection, id: &str, name: &str) -> AppResult<GroupRow>
     get_group(c, id)
 }
 
-/// Deletes the group only: its projects stay, ungrouped; its sessions stay
-/// in history under their first project.
+/// The group and every group nested in it, at any depth.
+pub fn group_subtree(c: &Connection, id: &str) -> AppResult<Vec<String>> {
+    let mut st = c.prepare(
+        "WITH RECURSIVE tree(id) AS (SELECT ?1 UNION SELECT g.id FROM project_group g JOIN tree t ON g.parent_id = t.id) SELECT id FROM tree",
+    )?;
+    let rows = st.query_map([id], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+    Ok(rows)
+}
+
+/// Puts a group inside another one (or at the top level). Refuses cycles.
+pub fn set_group_parent(c: &Connection, id: &str, parent_id: Option<&str>) -> AppResult<GroupRow> {
+    if let Some(pid) = parent_id {
+        get_group(c, pid)?;
+        if group_subtree(c, id)?.iter().any(|g| g == pid) {
+            return Err(AppError::Invalid("A group can't go inside itself or one of its own subgroups.".into()));
+        }
+    }
+    c.execute("UPDATE project_group SET parent_id = ?2 WHERE id = ?1", params![id, parent_id])?;
+    get_group(c, id)
+}
+
+/// Deletes the group only: its projects and subgroups move up to its parent
+/// group (or become ungrouped); its sessions stay in history under their
+/// first project.
 pub fn delete_group(c: &Connection, id: &str) -> AppResult<()> {
-    c.execute("UPDATE project SET group_id = NULL WHERE group_id = ?1", [id])?;
+    let parent = get_group(c, id)?.parent_id;
+    c.execute("UPDATE project SET group_id = ?2 WHERE group_id = ?1", params![id, parent])?;
+    c.execute("UPDATE project_group SET parent_id = ?2 WHERE parent_id = ?1", params![id, parent])?;
     c.execute("UPDATE session SET group_id = NULL WHERE group_id = ?1", [id])?;
     c.execute("DELETE FROM project_group WHERE id = ?1", [id])?;
     Ok(())
@@ -228,9 +257,13 @@ pub fn set_project_group(c: &Connection, project_id: &str, group_id: Option<&str
     get_project(c, project_id)
 }
 
-/// Projects in a group, by name (the first one anchors group sessions).
+/// Projects in a group or in any group nested in it, by name (the first one
+/// anchors group sessions).
 pub fn group_members(c: &Connection, group_id: &str) -> AppResult<Vec<ProjectRow>> {
-    let mut st = c.prepare("SELECT * FROM project WHERE group_id = ?1 ORDER BY name COLLATE NOCASE")?;
+    let mut st = c.prepare(
+        "WITH RECURSIVE tree(id) AS (SELECT ?1 UNION SELECT g.id FROM project_group g JOIN tree t ON g.parent_id = t.id)
+         SELECT * FROM project WHERE group_id IN (SELECT id FROM tree) ORDER BY name COLLATE NOCASE",
+    )?;
     let rows = st.query_map([group_id], row_project)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
