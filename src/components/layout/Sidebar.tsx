@@ -12,6 +12,7 @@ import { quickStart } from "@/features/project/ProjectView";
 import { ProjectIcon } from "@/features/project/ProjectIcon";
 import { StatusDot } from "@/components/ui/status";
 import { isLive } from "@/store/workspace";
+import { UpdateButton } from "@/features/update/UpdateButton";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
@@ -171,6 +172,7 @@ export function Sidebar() {
       </nav>
 
       <div className="shrink-0 border-t border-gray-a400 p-2">
+        <UpdateButton />
         <button
           onClick={() => navigate({ kind: "settings", section: "general" })}
           className={cn(

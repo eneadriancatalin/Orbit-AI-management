@@ -121,7 +121,21 @@ export const api = {
     return call("shell_integration_get");
   },
   setShellIntegration: (enabled: boolean) => call<ShellIntegration>("shell_integration_set", { enabled }),
+
+  /** A newer signed release, or null when ORBIT is up to date. */
+  async updateCheck(): Promise<UpdateInfo | null> {
+    if (!runtime.isDesktop) return null;
+    return call("update_check");
+  },
+  /** Download, verify, install and restart. Stops running agents first. */
+  updateInstall: () => call<void>("update_install"),
 };
+
+export interface UpdateInfo {
+  version: string;
+  currentVersion: string;
+  notes: string | null;
+}
 
 export interface OpenRequest {
   projectId: string;

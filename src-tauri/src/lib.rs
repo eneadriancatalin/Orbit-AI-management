@@ -19,6 +19,7 @@ mod process;
 mod procutil;
 mod shell;
 mod state;
+mod updater;
 
 use state::AppState;
 use std::sync::Mutex;
@@ -41,6 +42,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::PendingUpdate::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir().expect("no app data dir");
             let conn = db::open(&data_dir.join("orbit.db")).map_err(|e| e.to_string())?;
@@ -97,6 +100,8 @@ pub fn run() {
             commands::project_icon,
             commands::shell_integration_get,
             commands::shell_integration_set,
+            updater::update_check,
+            updater::update_install,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ORBIT")
