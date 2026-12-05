@@ -7,6 +7,7 @@ import { api } from "@/services/backend";
 import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
 import { cn } from "@/lib/cn";
+import { useT, tr } from "@/lib/i18n";
 import { Button, IconButton, Spinner } from "@/components/ui/button";
 import { EmptyState, Input } from "@/components/ui/primitives";
 
@@ -20,6 +21,7 @@ const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
 
 /** Unified diff renderer with old/new line numbers. */
 function DiffBody({ diff }: { diff: FileDiff }) {
+  const t = useT();
   const rows = useMemo(() => {
     const out: { kind: "hunk" | "add" | "del" | "ctx" | "meta"; text: string; a?: number; b?: number }[] = [];
     let a = 0;
@@ -47,8 +49,8 @@ function DiffBody({ diff }: { diff: FileDiff }) {
     return out;
   }, [diff]);
 
-  if (diff.binary) return <EmptyState title="Binary file" description="ORBIT doesn't render binary diffs." />;
-  if (!rows.length) return <EmptyState title="No textual changes" description="The file differs only in mode or is empty." />;
+  if (diff.binary) return <EmptyState title={t("Binary file")} description={t("ORBIT doesn't render binary diffs.")} />;
+  if (!rows.length) return <EmptyState title={t("No textual changes")} description={t("The file differs only in mode or is empty.")} />;
   return (
     <div className="selectable min-w-fit font-mono text-[12px] leading-[20px]">
       {rows.map((r, i) =>
@@ -73,7 +75,7 @@ function DiffBody({ diff }: { diff: FileDiff }) {
           </div>
         ),
       )}
-      {diff.truncated && <div className="px-4 py-2 text-gray-800">Diff truncated at 512 KB.</div>}
+      {diff.truncated && <div className="px-4 py-2 text-gray-800">{t("Diff truncated at 512 KB.")}</div>}
     </div>
   );
 }
@@ -81,6 +83,7 @@ function DiffBody({ diff }: { diff: FileDiff }) {
 export function DiffDialog() {
   const sessionId = useUI((s) => s.diffSessionId);
   const openDiff = useUI((s) => s.openDiff);
+  const t = useT();
   const session = useWorkspace((s) => s.sessions.find((x) => x.id === sessionId));
   const [files, setFiles] = useState<ChangedFile[] | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -134,15 +137,21 @@ export function DiffDialog() {
   const commit = async () => {
     if (!sessionId || !files?.length || !message.trim()) return;
     const ok = await useUI.getState().ask({
-      title: `Commit ${files.length} file${files.length > 1 ? "s" : ""}${session?.gitBranch ? ` to ${session.gitBranch}` : ""}?`,
-      description: `Every change shown here is staged and committed with “${message.trim().split("\n")[0].slice(0, 80)}”. Nothing is pushed.`,
-      confirmLabel: "Commit",
+      title: session?.gitBranch
+        ? files.length > 1
+          ? tr("Commit {n} files to {branch}?", { n: files.length, branch: session.gitBranch })
+          : tr("Commit {n} file to {branch}?", { n: files.length, branch: session.gitBranch })
+        : files.length > 1
+          ? tr("Commit {n} files?", { n: files.length })
+          : tr("Commit {n} file?", { n: files.length }),
+      description: tr("Every change shown here is staged and committed with “{message}”. Nothing is pushed.", { message: message.trim().split("\n")[0].slice(0, 80) }),
+      confirmLabel: tr("Commit"),
     });
     if (!ok) return;
     setCommitting(true);
     try {
       const hash = await api.gitCommit(sessionId, message.trim());
-      toast.success(`Committed ${hash}`, { description: "Not pushed. Push from your Git tool when you're ready." });
+      toast.success(tr("Committed {hash}", { hash }), { description: tr("Not pushed. Push from your Git tool when you're ready.") });
       setMessage("");
       void loadFiles();
       void useWorkspace.getState().refreshProjects();
@@ -162,23 +171,23 @@ export function DiffDialog() {
         <DialogPrimitive.Content className="fixed inset-6 z-50 flex animate-pop-in flex-col overflow-hidden rounded-xl bg-bg-100 shadow-modal outline-none">
           <div className="flex h-14 shrink-0 items-center gap-3 border-b border-gray-a400 px-5">
             <FileDiffIcon className="size-4 text-gray-900" />
-            <DialogPrimitive.Title className="text-heading-16">Changes</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="text-heading-16">{t("Changes")}</DialogPrimitive.Title>
             <DialogPrimitive.Description className="flex min-w-0 items-center gap-2 truncate text-label-13 text-gray-900">
               <span className="truncate">{session?.title}</span>
               {session?.gitBranch && (
                 <span className="flex items-center gap-1 font-mono text-[12px]">
                   <GitBranch className="size-3" />
                   {session.gitBranch}
-                  {session.worktreePath && session.baseBranch && <span className="text-gray-700">vs {session.baseBranch}</span>}
+                  {session.worktreePath && session.baseBranch && <span className="text-gray-700">{t("vs {branch}", { branch: session.baseBranch })}</span>}
                 </span>
               )}
             </DialogPrimitive.Description>
             <span className="tabular ml-auto font-mono text-[12px]">
               <span className="text-green-900">+{totals.a}</span> <span className="text-red-900">−{totals.d}</span>
             </span>
-            <IconButton onClick={() => void loadFiles()} aria-label="Refresh"><RefreshCw className="size-4" /></IconButton>
+            <IconButton onClick={() => void loadFiles()} aria-label={t("Refresh")}><RefreshCw className="size-4" /></IconButton>
             <DialogPrimitive.Close asChild>
-              <IconButton aria-label="Close"><X className="size-4" /></IconButton>
+              <IconButton aria-label={t("Close")}><X className="size-4" /></IconButton>
             </DialogPrimitive.Close>
           </div>
           <div className="flex min-h-0 flex-1">
@@ -186,7 +195,7 @@ export function DiffDialog() {
               {files === null ? (
                 <div className="flex justify-center py-10"><Spinner /></div>
               ) : files.length === 0 ? (
-                <div className="px-3 py-10 text-center text-label-13 text-gray-800">{error ?? "No changes in this session's working tree."}</div>
+                <div className="px-3 py-10 text-center text-label-13 text-gray-800">{error ?? t("No changes in this session's working tree.")}</div>
               ) : (
                 files.map((f) => (
                   <button
@@ -213,18 +222,18 @@ export function DiffDialog() {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-3 border-t border-gray-a400 bg-bg-200 px-5 py-2.5">
-            <span className="shrink-0 text-label-12 text-gray-900">ORBIT never commits, merges or pushes on its own.</span>
+            <span className="shrink-0 text-label-12 text-gray-900">{t("ORBIT never commits, merges or pushes on its own.")}</span>
             <Input
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void commit()}
-              placeholder="Commit message…"
+              placeholder={t("Commit message…")}
               maxLength={5000}
               wrapperClassName="flex-1"
               disabled={!files?.length}
             />
             <Button variant="primary" loading={committing} disabled={!files?.length || !message.trim()} prefix={<GitCommitHorizontal className="size-4" />} onClick={() => void commit()}>
-              Commit {files?.length ? `${files.length} file${files.length > 1 ? "s" : ""}` : ""}
+              {files?.length ? (files.length > 1 ? t("Commit {n} files", { n: files.length }) : t("Commit {n} file", { n: files.length })) : t("Commit")}
             </Button>
           </div>
         </DialogPrimitive.Content>

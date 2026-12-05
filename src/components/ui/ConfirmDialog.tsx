@@ -1,10 +1,12 @@
 import { useUI } from "@/store/ui";
 import { Dialog } from "./overlays";
 import { Button } from "./button";
+import { useT } from "@/lib/i18n";
 
 /** Global confirmation for destructive operations (driven by `useUI().ask`). */
 export function ConfirmDialog() {
   const req = useUI((s) => s.confirm);
+  const t = useT();
   return (
     <Dialog
       open={!!req}
@@ -15,7 +17,7 @@ export function ConfirmDialog() {
         <>
           <span />
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => req?.resolve(false)}>Cancel</Button>
+            <Button variant="secondary" onClick={() => req?.resolve(false)}>{t("Cancel")}</Button>
             <Button variant={req?.danger ? "error" : "primary"} autoFocus onClick={() => req?.resolve(true)}>
               {req?.confirmLabel}
             </Button>

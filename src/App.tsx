@@ -23,6 +23,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { refreshTerminals } from "@/features/terminal/registry";
 import { useSettings } from "@/store/settings";
 import { api, on, type OpenRequest } from "@/services/backend";
+import { tr, useT } from "@/lib/i18n";
 
 function useThemeClass() {
   const theme = useUI((s) => s.theme);
@@ -53,22 +54,28 @@ class ErrorBoundary extends Component<{ children: ReactNode; resetKey: string },
   }
   render() {
     if (!this.state.error) return this.props.children;
-    return (
-      <div className="flex h-full items-center justify-center p-6">
-        <div className="max-w-[480px] rounded-lg bg-bg-100 p-5 shadow-border">
-          <h2 className="text-heading-16">Something went wrong in this view</h2>
-          <p className="mt-1 text-copy-13 text-gray-900">Running agents are not affected. Reload the window to continue.</p>
-          <pre className="selectable mt-3 max-h-32 overflow-auto rounded-md bg-bg-200 p-2 font-mono text-[11px] text-red-900">{this.state.error.message}</pre>
-          <Button className="mt-4" variant="primary" onClick={() => location.reload()}>
-            Reload window
-          </Button>
-        </div>
-      </div>
-    );
+    return <CrashCard message={this.state.error.message} />;
   }
 }
 
+function CrashCard({ message }: { message: string }) {
+  const t = useT();
+  return (
+    <div className="flex h-full items-center justify-center p-6">
+      <div className="max-w-[480px] rounded-lg bg-bg-100 p-5 shadow-border">
+        <h2 className="text-heading-16">{t("Something went wrong in this view")}</h2>
+        <p className="mt-1 text-copy-13 text-gray-900">{t("Running agents are not affected. Reload the window to continue.")}</p>
+        <pre className="selectable mt-3 max-h-32 overflow-auto rounded-md bg-bg-200 p-2 font-mono text-[11px] text-red-900">{message}</pre>
+        <Button className="mt-4" variant="primary" onClick={() => location.reload()}>
+          {t("Reload window")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function Welcome() {
+  const t = useT();
   return (
     <div className="flex h-full items-center justify-center p-6">
       <div className="flex max-w-[420px] flex-col items-center gap-4 text-center">
@@ -76,15 +83,15 @@ function Welcome() {
           <OrbitMark />
         </div>
         <div>
-          <h1 className="text-heading-24">Add a project to start</h1>
+          <h1 className="text-heading-24">{t("Add a project to start")}</h1>
           <p className="mt-2 text-copy-14 text-gray-900">
-            Pick a folder you work in. Each project gets its own agent tabs, and you can switch between projects with one click or Ctrl+1…9.
+            {t("Pick a folder you work in. Each project gets its own agent tabs, and you can switch between projects with one click or Ctrl+1…9.")}
           </p>
         </div>
         <Button variant="primary" size="medium" prefix={<FolderPlus className="size-4" />} onClick={addProjectFlow}>
-          Add project
+          {t("Add project")}
         </Button>
-        <p className="text-label-12 text-gray-800">Tip: right-click a folder in Explorer → Open in ORBIT (enable it in Settings).</p>
+        <p className="text-label-12 text-gray-800">{t("Tip: right-click a folder in Explorer → Open in ORBIT (enable it in Settings).")}</p>
       </div>
     </div>
   );
@@ -122,7 +129,7 @@ async function showOpenedProject(req: OpenRequest) {
   await ws.refreshProjects();
   const p = useWorkspace.getState().projects.find((x) => x.id === req.projectId);
   useUI.getState().navigate({ kind: "project", projectId: req.projectId });
-  if (req.created && p) toast.success(`Added ${p.name}`, { description: p.path });
+  if (req.created && p) toast.success(tr("Added {name}", { name: p.name }), { description: p.path });
 }
 
 function useStartup() {
@@ -145,7 +152,7 @@ function useStartup() {
       const pending = await api.takePendingOpen().catch(() => null);
       if (pending) await showOpenedProject(pending);
       unsubs.push(await on<OpenRequest>("open-project", (req) => void showOpenedProject(req)));
-      unsubs.push(await on<string>("open-project-error", (msg) => toast.error("Could not open folder", { description: msg })));
+      unsubs.push(await on<string>("open-project-error", (msg) => toast.error(tr("Could not open folder"), { description: msg })));
     })();
     return () => {
       disposed = true;

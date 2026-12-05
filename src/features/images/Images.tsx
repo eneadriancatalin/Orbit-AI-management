@@ -6,6 +6,7 @@ import { api, type ImageRef } from "@/services/backend";
 import { useUI } from "@/store/ui";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { useT } from "@/lib/i18n";
 import { IconButton, Spinner, Button } from "@/components/ui/button";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
@@ -24,6 +25,7 @@ function load(sessionId: string, path: string, modified = 0) {
 }
 
 function Thumb({ sessionId, img, onClick }: { sessionId: string; img: ImageRef; onClick: () => void }) {
+  const t = useT();
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -39,7 +41,7 @@ function Thumb({ sessionId, img, onClick }: { sessionId: string; img: ImageRef; 
       </span>
       <span className="truncate px-2 pt-1.5 text-label-12 text-gray-1000">{img.name}</span>
       <span className="truncate px-2 pb-1.5 text-[11px] text-gray-800">
-        {img.source === "created" ? "new" : "mentioned"} · {relativeTime(new Date(img.modified).toISOString())}
+        {img.source === "created" ? t("new") : t("mentioned")} · {relativeTime(new Date(img.modified).toISOString())}
       </span>
     </button>
   );
@@ -63,21 +65,22 @@ export function useSessionImages(sessionId: string | undefined, live: boolean) {
 }
 
 export function ImagesPanel({ sessionId, images, onClose }: { sessionId: string; images: ImageRef[]; onClose: () => void }) {
+  const t = useT();
   const show = (path: string) => useUI.setState({ imageView: { sessionId, path, list: images.map((i) => i.path) } });
   return (
     <aside className="flex w-[280px] shrink-0 flex-col border-l border-gray-a300 bg-bg-100">
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-gray-a300 px-3 text-label-13 font-medium">
         <span className="flex items-center gap-1.5">
-          <ImageIcon className="size-3.5 text-gray-900" /> Images
+          <ImageIcon className="size-3.5 text-gray-900" /> {t("Images")}
           <span className="tabular rounded-full bg-gray-a200 px-1.5 text-label-12 font-normal text-gray-900">{images.length}</span>
         </span>
-        <IconButton size="tiny" onClick={onClose} aria-label="Close images">
+        <IconButton size="tiny" onClick={onClose} aria-label={t("Close images")}>
           <X className="size-3.5" />
         </IconButton>
       </div>
       {images.length === 0 ? (
         <div className="p-4 text-label-13 text-gray-900">
-          No images yet. Screenshots and images the agent reads, writes or names in its output show up here.
+          {t("No images yet. Screenshots and images the agent reads, writes or names in its output show up here.")}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2 overflow-y-auto p-2">
@@ -93,6 +96,7 @@ export function ImagesPanel({ sessionId, images, onClose }: { sessionId: string;
 /** Full-size viewer with ← → between the session's images. */
 export function ImageViewer() {
   const view = useUI((s) => s.imageView);
+  const t = useT();
   const close = () => useUI.setState({ imageView: null });
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -139,11 +143,11 @@ export function ImageViewer() {
             )}
             {view && (
               <Button size="small" variant="tertiary" prefix={<ExternalLink className="size-3.5" />} onClick={() => void api.imageOpen(view.sessionId, view.path).catch(err)}>
-                Open in viewer
+                {t("Open in viewer")}
               </Button>
             )}
             <DialogPrimitive.Close asChild>
-              <IconButton aria-label="Close">
+              <IconButton aria-label={t("Close")}>
                 <X className="size-4" />
               </IconButton>
             </DialogPrimitive.Close>
@@ -152,10 +156,10 @@ export function ImageViewer() {
             {error ? <span className="text-label-14 text-gray-900">{error}</span> : src ? <img src={src} alt="" className="max-h-full max-w-full object-contain shadow-modal" /> : <Spinner />}
             {view && view.list.length > 1 && (
               <>
-                <button onClick={() => go(-1)} aria-label="Previous image" className={cn("absolute left-3 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-bg-100/80 shadow-border hover:bg-bg-100")}>
+                <button onClick={() => go(-1)} aria-label={t("Previous image")} className={cn("absolute left-3 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-bg-100/80 shadow-border hover:bg-bg-100")}>
                   <ChevronLeft className="size-5" />
                 </button>
-                <button onClick={() => go(1)} aria-label="Next image" className="absolute right-3 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-bg-100/80 shadow-border hover:bg-bg-100">
+                <button onClick={() => go(1)} aria-label={t("Next image")} className="absolute right-3 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-bg-100/80 shadow-border hover:bg-bg-100">
                   <ChevronRight className="size-5" />
                 </button>
               </>

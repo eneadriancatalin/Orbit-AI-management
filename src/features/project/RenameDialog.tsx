@@ -5,9 +5,11 @@ import { useWorkspace } from "@/store/workspace";
 import { Dialog } from "@/components/ui/overlays";
 import { Input } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/i18n";
 
 /** Rename a project in ORBIT (the folder on disk keeps its name). */
 export function RenameDialog() {
+  const t = useT();
   const id = useUI((s) => s.renameProjectId);
   const project = useWorkspace((s) => s.projects.find((p) => p.id === id));
   const close = () => useUI.setState({ renameProjectId: null });
@@ -29,15 +31,15 @@ export function RenameDialog() {
     <Dialog
       open={!!project}
       onOpenChange={(o) => !o && close()}
-      title="Rename project"
-      description={<>Only the name shown in ORBIT changes. The folder <span className="font-mono text-[12px]">{project?.path}</span> stays as it is.</>}
+      title={t("Rename project")}
+      description={<>{t("Only the name shown in ORBIT changes. The folder")} <span className="font-mono text-[12px]">{project?.path}</span> {t("stays as it is.")}</>}
       width={460}
       footer={
         <>
           <span />
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={close}>Cancel</Button>
-            <Button variant="primary" disabled={!name.trim()} onClick={() => void save()}>Rename</Button>
+            <Button variant="secondary" onClick={close}>{t("Cancel")}</Button>
+            <Button variant="primary" disabled={!name.trim()} onClick={() => void save()}>{t("Rename")}</Button>
           </div>
         </>
       }

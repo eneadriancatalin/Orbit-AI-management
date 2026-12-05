@@ -14,6 +14,7 @@ import { StatusDot } from "@/components/ui/status";
 import { isLive } from "@/store/workspace";
 import type { Group, Project, Session } from "@/types/domain";
 import { UpdateButton } from "@/features/update/UpdateButton";
+import { useT } from "@/lib/i18n";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
@@ -47,18 +48,20 @@ export function addProjectFlow() {
 }
 
 function Activity({ list }: { list?: Session[] }) {
+  const t = useT();
   if (!list?.length) return null;
   const waiting = list.some((s) => s.status === "waiting");
   return (
     <span
       className={cn("size-2 shrink-0 rounded-full", waiting ? "bg-amber-700" : "animate-pulse bg-green-700")}
-      title={waiting ? "An agent is waiting for you" : "An agent is working"}
+      title={waiting ? t("An agent is waiting for you") : t("An agent is working")}
     />
   );
 }
 
 function LiveSessions({ list, indent }: { list?: Session[]; indent: string }) {
   const openSession = useUI((s) => s.openSession);
+  const t = useT();
   return (
     <>
       {list?.map((s) => (
@@ -76,7 +79,7 @@ function LiveSessions({ list, indent }: { list?: Session[]; indent: string }) {
               s.status === "waiting" ? "bg-amber-700/20 text-amber-900" : "bg-green-700/15 text-green-900",
             )}
           >
-            {s.status === "waiting" ? "waiting" : "working"}
+            {s.status === "waiting" ? t("waiting") : t("working")}
           </span>
         </button>
       ))}
@@ -103,6 +106,7 @@ function Row({ active, onClick, title, children, className }: { active: boolean;
 }
 
 export function Sidebar() {
+  const t = useT();
   const navigate = useUI((s) => s.navigate);
   const route = useUI((s) => s.route);
   const ask = useUI((s) => s.ask);
@@ -151,7 +155,7 @@ export function Sidebar() {
       .setProjectGroup(p.id, g?.id ?? null)
       .then(() => {
         if (g && collapsed[g.id]) toggleGroupCollapsed(g.id);
-        toast.success(g ? `${p.name} → ${g.name}` : `${p.name} is no longer in a group`);
+        toast.success(g ? `${p.name} → ${g.name}` : t("{name} is no longer in a group", { name: p.name }));
       })
       .catch(err);
   };
@@ -197,9 +201,9 @@ export function Sidebar() {
 
   const remove = async (id: string, name: string) => {
     const ok = await ask({
-      title: `Remove ${name} from ORBIT?`,
-      description: "ORBIT forgets the project and its session history. The folder and its files stay on disk untouched.",
-      confirmLabel: "Remove",
+      title: t("Remove {name} from ORBIT?", { name }),
+      description: t("ORBIT forgets the project and its session history. The folder and its files stay on disk untouched."),
+      confirmLabel: t("Remove"),
       danger: true,
     });
     if (!ok) return;
@@ -229,7 +233,7 @@ export function Sidebar() {
               className={cn("rounded-md", dragId === p.id && "opacity-40", over === `p:${p.id}` && "shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
               {...dropZone(`p:${p.id}`, !inGroup && !!dragged && dragged.id !== p.id && !dragged.groupId, (d) => openGroupDialog({ preselect: [p.id, d.id] }))}
             >
-              <Row active={p.id === currentId} onClick={() => navigate({ kind: "project", projectId: p.id })} title={p.exists ? p.path : `Folder not found: ${p.path}`} className={inGroup ? "pl-7" : undefined}>
+              <Row active={p.id === currentId} onClick={() => navigate({ kind: "project", projectId: p.id })} title={p.exists ? p.path : t("Folder not found: {path}", { path: p.path })} className={inGroup ? "pl-7" : undefined}>
                 <ProjectIcon project={p} />
                 <span className={cn("min-w-0 flex-1 truncate", !p.exists && "text-gray-700 line-through")}>{p.name}</span>
                 <Activity list={live} />
@@ -239,36 +243,36 @@ export function Sidebar() {
           </ContextMenuTrigger>
           <ContextMenuContent>
             <ContextMenuItem icon={<Play />} onSelect={() => void quickStart(p)}>
-              Start agent here
+              {t("Start agent here")}
             </ContextMenuItem>
             <ContextMenuItem icon={<FolderOpen />} onSelect={() => void api.openFolder({ projectId: p.id }).catch(err)}>
-              Open folder
+              {t("Open folder")}
             </ContextMenuItem>
             <ContextMenuItem icon={<Pencil />} onSelect={() => useUI.setState({ renameProjectId: p.id })}>
-              Rename…
+              {t("Rename…")}
             </ContextMenuItem>
             <ContextMenuItem icon={<Pin />} onSelect={() => void useWorkspace.getState().updateProject(p.id, { pinned: !p.pinned }).catch(err)}>
-              {p.pinned ? "Unpin" : "Pin to top"}
+              {p.pinned ? t("Unpin") : t("Pin to top")}
             </ContextMenuItem>
             <ContextMenuSeparator />
             {groups
               .filter((g) => g.id !== p.groupId)
               .map((g) => (
                 <ContextMenuItem key={g.id} icon={<Layers />} onSelect={() => void useWorkspace.getState().setProjectGroup(p.id, g.id).catch(err)}>
-                  Move to {g.name}
+                  {t("Move to {name}", { name: g.name })}
                 </ContextMenuItem>
               ))}
             <ContextMenuItem icon={<Plus />} onSelect={() => openGroupDialog({ preselect: [p.id] })}>
-              New group with this project…
+              {t("New group with this project…")}
             </ContextMenuItem>
             {p.groupId && (
               <ContextMenuItem icon={<LogOut />} onSelect={() => void useWorkspace.getState().setProjectGroup(p.id, null).catch(err)}>
-                Remove from group
+                {t("Remove from group")}
               </ContextMenuItem>
             )}
             <ContextMenuSeparator />
             <ContextMenuItem icon={<Trash2 />} danger onSelect={() => void remove(p.id, p.name)}>
-              Remove from ORBIT
+              {t("Remove from ORBIT")}
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
@@ -291,10 +295,10 @@ export function Sidebar() {
         <ContextMenu>
           <ContextMenuTrigger asChild>
             <div>
-              <Row active={g.id === currentGroup} onClick={() => navigate({ kind: "group", groupId: g.id })} title={`${g.name}: one agent across ${list.length} projects`}>
+              <Row active={g.id === currentGroup} onClick={() => navigate({ kind: "group", groupId: g.id })} title={t("{name}: one agent across {n} projects", { name: g.name, n: list.length })}>
                 <span
                   role="button"
-                  aria-label={open ? "Collapse group" : "Expand group"}
+                  aria-label={open ? t("Collapse group") : t("Expand group")}
                   onClick={(e) => {
                     e.stopPropagation();
                     toggleGroupCollapsed(g.id);
@@ -312,13 +316,13 @@ export function Sidebar() {
           </ContextMenuTrigger>
           <ContextMenuContent>
             <ContextMenuItem icon={<Play />} onSelect={() => void startIn({ kind: "group", group: g, members: list })}>
-              Start group agent
+              {t("Start group agent")}
             </ContextMenuItem>
             <ContextMenuItem icon={<Pencil />} onSelect={() => openGroupDialog({ groupId: g.id })}>
-              Edit group…
+              {t("Edit group…")}
             </ContextMenuItem>
             <ContextMenuItem icon={<ChevronRight />} onSelect={() => toggleGroupCollapsed(g.id)}>
-              {open ? "Collapse" : "Expand"}
+              {open ? t("Collapse") : t("Expand")}
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
@@ -326,7 +330,7 @@ export function Sidebar() {
           <>
             <LiveSessions list={live} indent="ml-5" />
             {list.map((p) => projectRow(p, true))}
-            {list.length === 0 && <div className="py-1 pl-9 text-label-12 text-gray-700">Empty: right-click → Edit group</div>}
+            {list.length === 0 && <div className="py-1 pl-9 text-label-12 text-gray-700">{t("Empty: right-click → Edit group")}</div>}
           </>
         )}
       </div>
@@ -343,9 +347,9 @@ export function Sidebar() {
       <div className="px-2 pb-1">
         <Row active={route.kind === "dashboard"} onClick={() => navigate({ kind: "dashboard" })}>
           <LayoutDashboard className="size-4" />
-          <span className="flex-1">Dashboard</span>
+          <span className="flex-1">{t("Dashboard")}</span>
           {waitingCount > 0 && (
-            <span className="tabular rounded-full bg-amber-700/20 px-1.5 text-label-12 font-medium text-amber-900" title={`${waitingCount} agent${waitingCount > 1 ? "s" : ""} waiting for you`}>
+            <span className="tabular rounded-full bg-amber-700/20 px-1.5 text-label-12 font-medium text-amber-900" title={waitingCount > 1 ? t("{n} agents waiting for you", { n: waitingCount }) : t("{n} agent waiting for you", { n: waitingCount })}>
               {waitingCount}
             </span>
           )}
@@ -353,19 +357,19 @@ export function Sidebar() {
       </div>
 
       <div className="flex items-center justify-between px-4 pb-1 pt-2 text-label-12 font-medium text-gray-800">
-        Projects
+        {t("Projects")}
         <Menu>
           <MenuTrigger asChild>
-            <button className="rounded p-0.5 hover:bg-gray-a200 hover:text-gray-1000" aria-label="Add project or group">
+            <button className="rounded p-0.5 hover:bg-gray-a200 hover:text-gray-1000" aria-label={t("Add project or group")}>
               <Plus className="size-3.5" />
             </button>
           </MenuTrigger>
           <MenuContent align="end">
             <MenuItem icon={<FolderOpen />} onSelect={addProjectFlow}>
-              Add project…
+              {t("Add project…")}
             </MenuItem>
             <MenuItem icon={<Layers />} onSelect={() => openGroupDialog({})}>
-              New group…
+              {t("New group…")}
             </MenuItem>
           </MenuContent>
         </Menu>
@@ -377,8 +381,9 @@ export function Sidebar() {
           {...dropZone("ungrouped", !!dragged?.groupId, (d) => moveTo(d, null))}
         >
           {ungrouped.map((p) => projectRow(p, false))}
-          {dragged?.groupId && ungrouped.length === 0 && <div className="flex h-9 items-center px-2.5 text-label-12 text-gray-800">Drop here to remove from the group</div>}
+          {dragged?.groupId && ungrouped.length === 0 && <div className="flex h-9 items-center px-2.5 text-label-12 text-gray-800">{t("Drop here to remove from the group")}</div>}
         </div>
+        {groups.length > 0 && ungrouped.length > 0 && !dragged && <div className="px-2.5 py-1 text-label-12 text-gray-800">{t("Drag a project onto a group to add it")}</div>}
         {groups.map(groupBlock)}
         {dragged && (
           <div
@@ -388,11 +393,11 @@ export function Sidebar() {
             )}
             {...dropZone("new", true, (d) => openGroupDialog({ preselect: [d.id] }))}
           >
-            <Layers className="size-4" /> Drop to start a new group
+            <Layers className="size-4" /> {t("Drop to start a new group")}
           </div>
         )}
         <button onClick={addProjectFlow} className="mt-2 flex h-9 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-label-14 text-gray-800 hover:bg-gray-a100 hover:text-gray-1000">
-          <Plus className="size-4" /> Add project
+          <Plus className="size-4" /> {t("Add project")}
         </button>
       </nav>
 
@@ -405,7 +410,7 @@ export function Sidebar() {
             route.kind === "settings" ? "bg-gray-a200 text-gray-1000" : "text-gray-900 hover:bg-gray-a100 hover:text-gray-1000",
           )}
         >
-          <Settings className="size-4" /> Settings
+          <Settings className="size-4" /> {t("Settings")}
         </button>
       </div>
     </aside>

@@ -12,6 +12,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import { api, on, runtime } from "@/services/backend";
 import { useSettings } from "@/store/settings";
+import { tr } from "@/lib/i18n";
 
 export interface TermEntry {
   id: string;
@@ -162,7 +163,7 @@ export function getTerminal(sessionId: string): TermEntry {
       if (data) term.write(data);
       entry.seq = seq;
       entry.live = live;
-      if (!live && data) term.write("\r\n\x1b[2m── end of saved output ──\x1b[0m\r\n");
+      if (!live && data) term.write(`\r\n\x1b[2m── ${tr("end of saved output")} ──\x1b[0m\r\n`);
     })
     .catch((e) => term.write(`\x1b[31m${String(e)}\x1b[0m\r\n`));
   entries.set(sessionId, entry);
@@ -175,7 +176,7 @@ export function resetTerminal(sessionId: string) {
   if (!e) return;
   e.seq = 0;
   e.live = true;
-  e.term.write("\r\n\x1b[2m── session restarted ──\x1b[0m\r\n");
+  e.term.write(`\r\n\x1b[2m── ${tr("session restarted")} ──\x1b[0m\r\n`);
 }
 
 export function disposeTerminal(sessionId: string) {

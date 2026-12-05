@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api, on, type UpdateInfo } from "@/services/backend";
 import { useUI } from "@/store/ui";
 import { isLive, useWorkspace } from "@/store/workspace";
+import { tr, useT } from "@/lib/i18n";
 
 const EVERY = 3 * 60 * 60 * 1000; // re-check every 3 hours
 
@@ -11,6 +12,7 @@ const EVERY = 3 * 60 * 60 * 1000; // re-check every 3 hours
 export function UpdateButton() {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [pct, setPct] = useState<number | null>(null);
+  const t = useT();
 
   useEffect(() => {
     if (import.meta.env.DEV) return; // dev builds never self-update
@@ -36,12 +38,14 @@ export function UpdateButton() {
   const install = async () => {
     const running = useWorkspace.getState().sessions.filter(isLive).length;
     const ok = await useUI.getState().ask({
-      title: `Update ORBIT to ${info.version}?`,
+      title: tr("Update ORBIT to {version}?", { version: info.version }),
       description:
         (running > 0
-          ? `${running} running agent${running > 1 ? "s" : ""} will be stopped. You can resume ${running > 1 ? "them" : "it"} after the restart. `
-          : "") + "ORBIT downloads the update, installs it and restarts by itself.",
-      confirmLabel: "Update and restart",
+          ? (running > 1
+              ? tr("{n} running agents will be stopped. You can resume them after the restart.", { n: running })
+              : tr("1 running agent will be stopped. You can resume it after the restart.")) + " "
+          : "") + tr("ORBIT downloads the update, installs it and restarts by itself."),
+      confirmLabel: tr("Update and restart"),
     });
     if (!ok) return;
     setPct(0);
@@ -60,7 +64,7 @@ export function UpdateButton() {
       className="mb-1 flex h-9 w-full items-center gap-2.5 rounded-md bg-blue-700 px-2.5 text-label-14 font-medium text-white transition-colors hover:opacity-90 disabled:opacity-80"
     >
       {pct === null ? <ArrowDownToLine className="size-4" /> : <Loader2 className="size-4 animate-spin" />}
-      <span className="flex-1 truncate text-left">{pct === null ? `Update to ${info.version}` : `Updating… ${pct}%`}</span>
+      <span className="flex-1 truncate text-left">{pct === null ? t("Update to {version}", { version: info.version }) : t("Updating… {pct}%", { pct })}</span>
     </button>
   );
 }

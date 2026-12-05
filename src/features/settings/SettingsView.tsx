@@ -27,6 +27,7 @@ import { Badge, Input, Kbd, Segmented, Toggle } from "@/components/ui/primitives
 import { AgentIcon } from "@/components/brand/AgentIcon";
 import { Menu, MenuCheckItem, MenuContent, MenuTrigger } from "@/components/ui/overlays";
 import { installLabel, type Agent } from "@/types/domain";
+import { tr, useT } from "@/lib/i18n";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: "general", label: "General", icon: <SlidersHorizontal /> },
@@ -91,7 +92,7 @@ function useSave() {
     try {
       await set(key, value);
       if (key.startsWith("terminal.")) refreshTerminals();
-      if (!quiet) toast.success("Saved");
+      if (!quiet) toast.success(tr("Saved"));
     } catch (e) {
       fail(e);
     }
@@ -103,6 +104,7 @@ function useSave() {
 function ExplorerIntegration() {
   const [state, setState] = useState<ShellIntegration | null>(null);
   const [busy, setBusy] = useState(false);
+  const t = useT();
   useEffect(() => {
     api.shellIntegration().then(setState).catch(() => setState(null));
   }, []);
@@ -110,8 +112,8 @@ function ExplorerIntegration() {
     setBusy(true);
     try {
       setState(await api.setShellIntegration(enabled));
-      toast.success(enabled ? "“Open in ORBIT” added to Explorer" : "“Open in ORBIT” removed from Explorer", {
-        description: enabled ? "Right-click any folder (on Windows 11: Show more options)." : undefined,
+      toast.success(enabled ? tr("“Open in ORBIT” added to Explorer") : tr("“Open in ORBIT” removed from Explorer"), {
+        description: enabled ? tr("Right-click any folder (on Windows 11: Show more options).") : undefined,
       });
     } catch (e) {
       fail(e);
@@ -120,33 +122,34 @@ function ExplorerIntegration() {
     }
   };
   const supported = runtime.isDesktop && !!state?.supported;
+  const [addsBefore, addsAfter] = t("Adds {item} when you right-click a folder, or the empty space inside one. The folder is added as a project (if it isn’t already) and opened in ORBIT.").split("{item}");
   return (
     <SettingCard
-      title="Explorer integration"
+      title={t("Explorer integration")}
       description={
         <>
-          Adds <span className="font-medium text-gray-1000">Open in ORBIT</span> when you right-click a folder, or the empty space inside one. The folder is added as a project (if it isn’t already) and opened in ORBIT.
+          {addsBefore}<span className="font-medium text-gray-1000">{t("Open in ORBIT")}</span>{addsAfter}
         </>
       }
       footer={
         <>
           <span className="flex items-center gap-1.5">
             <MousePointerClick className="size-3.5" />
-            Per-user, no admin rights. On Windows 11 it appears under “Show more options”.
+            {t("Per-user, no admin rights. On Windows 11 it appears under “Show more options”.")}
           </span>
         </>
       }
     >
       <Field
-        label="Show “Open in ORBIT” in the folder context menu"
+        label={t("Show “Open in ORBIT” in the folder context menu")}
         hint={
           !supported
-            ? "Available in the Windows desktop app."
+            ? t("Available in the Windows desktop app.")
             : state?.stale
-              ? <span className="text-amber-900">Registered for a different ORBIT location. Turn off and on again to update it.</span>
+              ? <span className="text-amber-900">{t("Registered for a different ORBIT location. Turn off and on again to update it.")}</span>
               : state?.enabled
                 ? <span className="font-mono text-[11px]">{state.executable}</span>
-                : "Off"
+                : t("Off")
         }
       >
         <Toggle checked={!!state?.enabled} disabled={!supported || busy} onChange={(v) => void toggle(v)} />
@@ -160,35 +163,50 @@ function General() {
   const setTheme = useUI((s) => s.setTheme);
   const values = useSettings((s) => s.values);
   const save = useSave();
+  const t = useT();
   const [dir, setDir] = useState(values["general.defaultProjectDir"]);
   useEffect(() => setDir(values["general.defaultProjectDir"]), [values]);
   return (
     <>
-      <SettingCard title="Appearance" description="ORBIT is designed dark-first. Light and system themes are fully supported.">
-        <Segmented<Theme>
-          value={theme}
-          onChange={setTheme}
-          options={[
-            { value: "dark", label: "Dark" },
-            { value: "light", label: "Light" },
-            { value: "system", label: "System" },
-          ]}
-        />
+      <SettingCard title={t("Appearance")} description={t("ORBIT is designed dark-first. Light and system themes are fully supported.")}>
+        <div className="flex flex-col gap-4">
+          <Field label={t("Theme")}>
+            <Segmented<Theme>
+              value={theme}
+              onChange={setTheme}
+              options={[
+                { value: "dark", label: t("Dark") },
+                { value: "light", label: t("Light") },
+                { value: "system", label: t("System") },
+              ]}
+            />
+          </Field>
+          <Field label={t("Language")}>
+            <Segmented<OrbitSettings["general.language"]>
+              value={values["general.language"]}
+              onChange={(v) => void save("general.language", v)}
+              options={[
+                { value: "ro", label: "Română" },
+                { value: "en", label: "English" },
+              ]}
+            />
+          </Field>
+        </div>
       </SettingCard>
       <SettingCard
-        title="Default project directory"
-        description="Where the Add Project folder picker opens."
+        title={t("Default project directory")}
+        description={t("Where the Add Project folder picker opens.")}
         footer={
           <>
-            <span>Leave empty to use the system default.</span>
+            <span>{t("Leave empty to use the system default.")}</span>
             <Button size="small" variant="primary" disabled={dir === values["general.defaultProjectDir"]} onClick={() => void save("general.defaultProjectDir", dir.trim(), false)}>
-              Save
+              {t("Save")}
             </Button>
           </>
         }
       >
         <div className="flex max-w-xl gap-2">
-          <Input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="e.g. D:\Projects" className="font-mono text-[13px]" wrapperClassName="flex-1" />
+          <Input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={t("e.g. D:\\Projects")} className="font-mono text-[13px]" wrapperClassName="flex-1" />
           <Button
             variant="secondary"
             prefix={<FolderOpen className="size-4" />}
@@ -198,16 +216,16 @@ function General() {
                 .catch(fail)
             }
           >
-            Browse…
+            {t("Browse…")}
           </Button>
         </div>
       </SettingCard>
-      <SettingCard title="Notifications" description="When ORBIT is in the background (or you're on another project) and an agent needs you or finishes.">
+      <SettingCard title={t("Notifications")} description={t("When ORBIT is in the background (or you're on another project) and an agent needs you or finishes.")}>
         <div className="flex flex-col gap-4">
-          <Field label="Windows notification" hint="Clicking ORBIT right after a notification opens that session.">
+          <Field label={t("Windows notification")} hint={t("Clicking ORBIT right after a notification opens that session.")}>
             <Toggle checked={values["notify.desktop"]} onChange={(v) => void save("notify.desktop", v)} />
           </Field>
-          <Field label="Sound" hint="A short chime: two notes when an agent waits for you, one when it finishes.">
+          <Field label={t("Sound")} hint={t("A short chime: two notes when an agent waits for you, one when it finishes.")}>
             <Toggle checked={values["notify.sound"]} onChange={(v) => void save("notify.sound", v)} />
           </Field>
         </div>
@@ -226,6 +244,7 @@ function AgentEditor({ agent }: { agent: Agent }) {
   const [model, setModel] = useState(agent.configuration.defaultModel ?? "");
   const [args, setArgs] = useState(agent.configuration.extraArgs.join(" "));
   const [busy, setBusy] = useState(false);
+  const t = useT();
   const dirty =
     path !== (agent.configuration.customPath ?? "") || model !== (agent.configuration.defaultModel ?? "") || args !== agent.configuration.extraArgs.join(" ");
 
@@ -239,8 +258,8 @@ function AgentEditor({ agent }: { agent: Agent }) {
       });
       setAgents(next);
       const updated = next.find((a) => a.id === agent.id);
-      if (updated?.installState === "installed") toast.success(`${agent.name} saved`, { description: updated.version ? `Detected v${updated.version}` : undefined });
-      else toast.warning(`${agent.name} saved, but not detected`, { description: updated?.detectionError ?? undefined });
+      if (updated?.installState === "installed") toast.success(tr("{name} saved", { name: agent.name }), { description: updated.version ? tr("Detected v{version}", { version: updated.version }) : undefined });
+      else toast.warning(tr("{name} saved, but not detected", { name: agent.name }), { description: updated?.detectionError ?? undefined });
     } catch (e) {
       fail(e);
     } finally {
@@ -251,33 +270,33 @@ function AgentEditor({ agent }: { agent: Agent }) {
   return (
     <div className="mt-3 grid gap-2 rounded-md bg-bg-200 p-3 shadow-border">
       <div className="grid grid-cols-[110px_1fr] items-center gap-2">
-        <span className="text-label-13 text-gray-900">Executable</span>
+        <span className="text-label-13 text-gray-900">{t("Executable")}</span>
         <div className="flex gap-2">
-          <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder={agent.executablePath ?? "Auto-detect from PATH"} className="font-mono text-[12px]" wrapperClassName="flex-1" />
+          <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder={agent.executablePath ?? t("Auto-detect from PATH")} className="font-mono text-[12px]" wrapperClassName="flex-1" />
           <Button
             variant="secondary"
             size="small"
             prefix={<FileCode2 className="size-3.5" />}
             onClick={() =>
-              void pickFile(`Choose the ${agent.name} executable`)
+              void pickFile(t("Choose the {name} executable", { name: agent.name }))
                 .then((p) => p && setPath(p))
                 .catch(fail)
             }
           >
-            Browse…
+            {t("Browse…")}
           </Button>
         </div>
         {agent.capabilities.modelSelection && (
           <>
-            <span className="text-label-13 text-gray-900">Default model</span>
-            <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Agent default" className="font-mono text-[12px]" />
+            <span className="text-label-13 text-gray-900">{t("Default model")}</span>
+            <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={t("Agent default")} className="font-mono text-[12px]" />
           </>
         )}
-        <span className="text-label-13 text-gray-900">Extra arguments</span>
-        <Input value={args} onChange={(e) => setArgs(e.target.value)} placeholder="e.g. --verbose" className="font-mono text-[12px]" />
+        <span className="text-label-13 text-gray-900">{t("Extra arguments")}</span>
+        <Input value={args} onChange={(e) => setArgs(e.target.value)} placeholder={t("e.g. --verbose")} className="font-mono text-[12px]" />
       </div>
       <div className="flex items-center justify-between pt-1">
-        <span className="text-label-12 text-gray-800">Paths are validated; arguments are passed as separate tokens, never through a shell.</span>
+        <span className="text-label-12 text-gray-800">{t("Paths are validated; arguments are passed as separate tokens, never through a shell.")}</span>
         <div className="flex gap-2">
           {!agent.builtin && (
             <Button
@@ -285,7 +304,7 @@ function AgentEditor({ agent }: { agent: Agent }) {
               variant="secondary"
               prefix={<Trash2 className="size-3.5" />}
               onClick={async () => {
-                if (!(await ask({ title: `Remove ${agent.name}?`, description: "ORBIT forgets this custom agent. Existing session history is kept.", confirmLabel: "Remove agent", danger: true }))) return;
+                if (!(await ask({ title: t("Remove {name}?", { name: agent.name }), description: t("ORBIT forgets this custom agent. Existing session history is kept."), confirmLabel: t("Remove agent"), danger: true }))) return;
                 try {
                   setAgents(await api.removeCustomAgent(agent.id));
                 } catch (e) {
@@ -293,11 +312,11 @@ function AgentEditor({ agent }: { agent: Agent }) {
                 }
               }}
             >
-              Remove
+              {t("Remove")}
             </Button>
           )}
           <Button size="small" variant="primary" disabled={!dirty} loading={busy} onClick={() => void saveCfg()}>
-            Save
+            {t("Save")}
           </Button>
         </div>
       </div>
@@ -311,11 +330,12 @@ function AddCustomAgent() {
   const [path, setPath] = useState("");
   const [args, setArgs] = useState("");
   const [busy, setBusy] = useState(false);
+  const t = useT();
   const add = async () => {
     setBusy(true);
     try {
       setAgents(await api.addCustomAgent(name.trim(), path.trim(), args.split(/\s+/).filter(Boolean)));
-      toast.success(`${name.trim()} added`);
+      toast.success(tr("{name} added", { name: name.trim() }));
       setName("");
       setPath("");
       setArgs("");
@@ -327,37 +347,37 @@ function AddCustomAgent() {
   };
   return (
     <SettingCard
-      title="Custom agents"
-      description="Register any CLI-based coding agent. ORBIT validates the executable (absolute path to an .exe, .cmd or .bat) and runs it directly in a terminal, without a shell."
+      title={t("Custom agents")}
+      description={t("Register any CLI-based coding agent. ORBIT validates the executable (absolute path to an .exe, .cmd or .bat) and runs it directly in a terminal, without a shell.")}
       footer={
         <>
-          <span>Custom agents run interactively; ORBIT can’t resume their conversations.</span>
+          <span>{t("Custom agents run interactively; ORBIT can’t resume their conversations.")}</span>
           <Button size="small" variant="primary" prefix={<Plus className="size-3.5" />} disabled={!runtime.isDesktop || !name.trim() || !path.trim()} loading={busy} onClick={() => void add()}>
-            Add agent
+            {t("Add agent")}
           </Button>
         </>
       }
     >
       <div className="grid max-w-2xl grid-cols-[110px_1fr] items-center gap-2">
-        <span className="text-label-13 text-gray-900">Name</span>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Aider" />
-        <span className="text-label-13 text-gray-900">Executable</span>
+        <span className="text-label-13 text-gray-900">{t("Name")}</span>
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("e.g. Aider")} />
+        <span className="text-label-13 text-gray-900">{t("Executable")}</span>
         <div className="flex gap-2">
           <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\…\agent.exe" className="font-mono text-[12px]" wrapperClassName="flex-1" />
           <Button
             variant="secondary"
             prefix={<FileCode2 className="size-4" />}
             onClick={() =>
-              void pickFile("Choose the agent executable")
+              void pickFile(t("Choose the agent executable"))
                 .then((p) => p && setPath(p))
                 .catch(fail)
             }
           >
-            Browse…
+            {t("Browse…")}
           </Button>
         </div>
-        <span className="text-label-13 text-gray-900">Arguments</span>
-        <Input value={args} onChange={(e) => setArgs(e.target.value)} placeholder="optional" className="font-mono text-[12px]" />
+        <span className="text-label-13 text-gray-900">{t("Arguments")}</span>
+        <Input value={args} onChange={(e) => setArgs(e.target.value)} placeholder={t("optional")} className="font-mono text-[12px]" />
       </div>
     </SettingCard>
   );
@@ -368,25 +388,26 @@ function Agents() {
   const detecting = useWorkspace((s) => s.agentsDetecting);
   const detectAgents = useWorkspace((s) => s.detectAgents);
   const [editing, setEditing] = useState<string | null>(null);
+  const t = useT();
   return (
     <>
       <SettingCard
-        title="Agents"
-        description="ORBIT looks for each CLI on your PATH and in common install locations, then asks it for its version. Capabilities differ per provider."
+        title={t("Agents")}
+        description={t("ORBIT looks for each CLI on your PATH and in common install locations, then asks it for its version. Capabilities differ per provider.")}
         footer={
           <>
-            <span>{agents.filter((a) => a.installState === "installed").length} of {agents.length} detected</span>
+            <span>{t("{n} of {total} detected", { n: agents.filter((a) => a.installState === "installed").length, total: agents.length })}</span>
             <Button
               size="small"
               prefix={<RefreshCw className={cn("size-3.5", detecting && "animate-spin")} />}
               disabled={detecting || !runtime.isDesktop}
               onClick={() =>
                 void detectAgents()
-                  .then(() => toast.success("Agents re-scanned"))
+                  .then(() => toast.success(tr("Agents re-scanned")))
                   .catch(fail)
               }
             >
-              {detecting ? "Scanning…" : "Re-scan"}
+              {detecting ? t("Scanning…") : t("Re-scan")}
             </Button>
           </>
         }
@@ -400,31 +421,31 @@ function Agents() {
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-label-14 font-medium">
                     {a.name}
                     {a.version && <span className="font-mono text-[11px] font-normal text-gray-800">v{a.version}</span>}
-                    {!a.builtin && <Badge>custom</Badge>}
-                    {a.installState === "installed" ? <Badge tone="green">Installed</Badge> : <Badge tone="amber">{installLabel(a.installState)}</Badge>}
+                    {!a.builtin && <Badge>{t("custom")}</Badge>}
+                    {a.installState === "installed" ? <Badge tone="green">{t("Installed")}</Badge> : <Badge tone="amber">{t(installLabel(a.installState))}</Badge>}
                   </div>
                   {a.installState === "installed" ? (
                     <div className="mt-0.5 truncate font-mono text-[12px] text-gray-900" title={a.executablePath ?? undefined}>{a.executablePath}</div>
                   ) : (
                     <div className="mt-0.5 break-words text-label-12 text-gray-900">
-                      {a.detectionError ?? "Not found on PATH."} {a.installState === "broken" ? "Fix:" : "Install:"}{" "}
+                      {a.detectionError ?? t("Not found on PATH.")} {a.installState === "broken" ? t("Fix:") : t("Install:")}{" "}
                       <code className="selectable font-mono text-[11px] text-gray-1000">{a.installHint}</code>
                     </div>
                   )}
                   <div className="mt-1.5 flex flex-wrap gap-1">
-                    {a.capabilities.resume && <Badge>resume</Badge>}
-                    {a.capabilities.continueLast && <Badge>continue</Badge>}
-                    {a.capabilities.headless && <Badge>headless</Badge>}
-                    {a.capabilities.modelSelection && <Badge>models</Badge>}
+                    {a.capabilities.resume && <Badge>{t("resume")}</Badge>}
+                    {a.capabilities.continueLast && <Badge>{t("continue")}</Badge>}
+                    {a.capabilities.headless && <Badge>{t("headless")}</Badge>}
+                    {a.capabilities.modelSelection && <Badge>{t("models")}</Badge>}
                   </div>
                 </div>
                 {a.docsUrl && (
-                  <a href={a.docsUrl} target="_blank" rel="noreferrer" className="mt-1 text-gray-800 hover:text-gray-1000" title="Documentation">
+                  <a href={a.docsUrl} target="_blank" rel="noreferrer" className="mt-1 text-gray-800 hover:text-gray-1000" title={t("Documentation")}>
                     <ExternalLink className="size-4" />
                   </a>
                 )}
                 <Button size="small" variant="tertiary" onClick={() => setEditing(editing === a.id ? null : a.id)}>
-                  {editing === a.id ? "Close" : "Configure"}
+                  {editing === a.id ? t("Close") : t("Configure")}
                 </Button>
               </div>
               {editing === a.id && <AgentEditor agent={a} />}
@@ -445,7 +466,7 @@ function NumberField({ value, min, max, onCommit, width }: { value: number; min:
   const commit = () => {
     const n = Math.round(Number(v));
     if (!Number.isFinite(n) || n < min || n > max) {
-      toast.error(`Enter a number between ${min} and ${max}.`);
+      toast.error(tr("Enter a number between {min} and {max}.", { min, max }));
       setV(String(value));
       return;
     }
@@ -457,11 +478,12 @@ function NumberField({ value, min, max, onCommit, width }: { value: number; min:
 function TerminalSettings() {
   const values = useSettings((s) => s.values);
   const save = useSave();
+  const t = useT();
   const [font, setFont] = useState(values["terminal.fontFamily"]);
   useEffect(() => setFont(values["terminal.fontFamily"]), [values]);
   return (
-    <SettingCard title="Terminal" description="Applies to every session terminal immediately." footer={<span>Saved automatically.</span>}>
-      <Field label="Font family" hint="Falls back to Geist Mono, then Consolas.">
+    <SettingCard title={t("Terminal")} description={t("Applies to every session terminal immediately.")} footer={<span>{t("Saved automatically.")}</span>}>
+      <Field label={t("Font family")} hint={t("Falls back to Geist Mono, then Consolas.")}>
         <Input
           value={font}
           onChange={(e) => setFont(e.target.value)}
@@ -470,24 +492,24 @@ function TerminalSettings() {
           className="font-mono text-[13px]"
         />
       </Field>
-      <Field label="Font size">
+      <Field label={t("Font size")}>
         <NumberField value={values["terminal.fontSize"]} min={9} max={28} width="w-[90px]" onCommit={(n) => void save("terminal.fontSize", n)} />
       </Field>
-      <Field label="Cursor style">
+      <Field label={t("Cursor style")}>
         <Segmented
           value={values["terminal.cursorStyle"]}
           onChange={(v) => void save("terminal.cursorStyle", v)}
           options={[
-            { value: "block", label: "Block" },
-            { value: "bar", label: "Bar" },
-            { value: "underline", label: "Underline" },
+            { value: "block", label: t("Block") },
+            { value: "bar", label: t("Bar") },
+            { value: "underline", label: t("Underline") },
           ]}
         />
       </Field>
-      <Field label="Cursor blink">
+      <Field label={t("Cursor blink")}>
         <Toggle checked={values["terminal.cursorBlink"]} onChange={(v) => void save("terminal.cursorBlink", v)} />
       </Field>
-      <Field label="Scrollback" hint="Lines kept per terminal. ORBIT also saves the last 4 MB of output per session.">
+      <Field label={t("Scrollback")} hint={t("Lines kept per terminal. ORBIT also saves the last 4 MB of output per session.")}>
         <NumberField value={values["terminal.scrollback"]} min={1000} max={100000} width="w-[110px]" onCommit={(n) => void save("terminal.scrollback", n)} />
       </Field>
     </SettingCard>
@@ -501,6 +523,7 @@ function WorktreeList() {
   const projects = useWorkspace((s) => s.projects);
   const refresh = useWorkspace((s) => s.refreshWorktrees);
   const ask = useUI((s) => s.ask);
+  const t = useT();
   useEffect(() => {
     void refresh().catch(() => {});
   }, [refresh]);
@@ -508,28 +531,28 @@ function WorktreeList() {
   const remove = async (path: string, dirty: boolean) => {
     if (dirty) {
       const first = await ask({
-        title: "This worktree has uncommitted changes",
-        description: "Removing it permanently deletes those changes. Commit or copy anything you want to keep first. The branch itself is kept.",
-        confirmLabel: "Continue",
+        title: t("This worktree has uncommitted changes"),
+        description: t("Removing it permanently deletes those changes. Commit or copy anything you want to keep first. The branch itself is kept."),
+        confirmLabel: t("Continue"),
         danger: true,
       });
       if (!first) return;
-      const second = await ask({ title: "Delete uncommitted changes?", description: path, confirmLabel: "Delete worktree and changes", danger: true });
+      const second = await ask({ title: t("Delete uncommitted changes?"), description: path, confirmLabel: t("Delete worktree and changes"), danger: true });
       if (!second) return;
-    } else if (!(await ask({ title: "Remove worktree?", description: `${path}\n\nThe folder is removed; the branch is kept.`, confirmLabel: "Remove worktree", danger: true }))) return;
+    } else if (!(await ask({ title: t("Remove worktree?"), description: `${path}\n\n${t("The folder is removed; the branch is kept.")}`, confirmLabel: t("Remove worktree"), danger: true }))) return;
     try {
       await api.removeWorktree(path, dirty);
       await refresh();
-      toast.success("Worktree removed");
+      toast.success(tr("Worktree removed"));
     } catch (e) {
       fail(e);
     }
   };
 
   return (
-    <SettingCard title="Session worktrees" description="Worktrees ORBIT created for sessions. Nothing is removed automatically.">
+    <SettingCard title={t("Session worktrees")} description={t("Worktrees ORBIT created for sessions. Nothing is removed automatically.")}>
       {worktrees.length === 0 ? (
-        <div className="rounded-md bg-bg-200 px-4 py-6 text-center text-copy-13 text-gray-900 shadow-border">No worktrees yet. Enable “Isolated Git worktree” when starting a session.</div>
+        <div className="rounded-md bg-bg-200 px-4 py-6 text-center text-copy-13 text-gray-900 shadow-border">{t("No worktrees yet. Enable “Isolated Git worktree” when starting a session.")}</div>
       ) : (
         <div className="-mx-5 border-t border-gray-a400">
           {worktrees.map((w) => (
@@ -538,16 +561,16 @@ function WorktreeList() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 text-label-13">
                   <span className="font-mono">{w.branch}</span>
-                  <span className="text-gray-800">· {projects.find((p) => p.id === w.projectId)?.name ?? "unknown project"}</span>
+                  <span className="text-gray-800">· {projects.find((p) => p.id === w.projectId)?.name ?? t("unknown project")}</span>
                 </div>
                 <div className="truncate font-mono text-[11px] text-gray-900">{w.path}</div>
               </div>
-              {!w.exists ? <Badge>missing</Badge> : w.dirty ? <Badge tone="amber">uncommitted</Badge> : <Badge tone="green">clean</Badge>}
+              {!w.exists ? <Badge>{t("missing")}</Badge> : w.dirty ? <Badge tone="amber">{t("uncommitted")}</Badge> : <Badge tone="green">{t("clean")}</Badge>}
               <Button size="small" variant="tertiary" disabled={!w.exists} onClick={() => void api.openFolder({ sessionId: w.sessionId ?? undefined }).catch(fail)}>
-                Open
+                {t("Open")}
               </Button>
               <Button size="small" variant="secondary" prefix={<Trash2 className="size-3.5" />} onClick={() => void remove(w.path, w.dirty)}>
-                Remove
+                {t("Remove")}
               </Button>
             </div>
           ))}
@@ -560,40 +583,41 @@ function WorktreeList() {
 function GitSettings() {
   const values = useSettings((s) => s.values);
   const save = useSave();
+  const t = useT();
   const [dir, setDir] = useState(values["git.worktreeDir"]);
   useEffect(() => setDir(values["git.worktreeDir"]), [values]);
   return (
     <>
       <SettingCard
-        title="Worktrees"
-        description="Isolated worktrees let several agents work on one repository without touching your checkout."
+        title={t("Worktrees")}
+        description={t("Isolated worktrees let several agents work on one repository without touching your checkout.")}
         footer={
           <>
-            <span>ORBIT never merges, deletes or overwrites anything without asking.</span>
+            <span>{t("ORBIT never merges, deletes or overwrites anything without asking.")}</span>
             <Button size="small" variant="primary" disabled={dir === values["git.worktreeDir"]} onClick={() => void save("git.worktreeDir", dir.trim(), false)}>
-              Save
+              {t("Save")}
             </Button>
           </>
         }
       >
-        <Field label="Worktree directory" hint="Empty = ~/.orbit/worktrees">
+        <Field label={t("Worktree directory")} hint={t("Empty = ~/.orbit/worktrees")}>
           <div className="flex gap-2">
             <Input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="~/.orbit/worktrees" wrapperClassName="w-[280px]" className="font-mono text-[13px]" />
             <Button variant="secondary" onClick={() => void pickFolder(dir || undefined).then((p) => p && setDir(p)).catch(fail)}>
-              Browse…
+              {t("Browse…")}
             </Button>
           </div>
         </Field>
-        <Field label="Prefix branches with orbit/" hint="e.g. orbit/fix-flaky-tests">
+        <Field label={t("Prefix branches with orbit/")} hint={t("e.g. orbit/fix-flaky-tests")}>
           <Toggle checked={values["git.branchPrefix"]} onChange={(v) => void save("git.branchPrefix", v)} />
         </Field>
-        <Field label="Cleanup after session" hint="A worktree with uncommitted changes is never removed without a second confirmation.">
+        <Field label={t("Cleanup after session")} hint={t("A worktree with uncommitted changes is never removed without a second confirmation.")}>
           <Select
             value={values["git.cleanup"]}
             onChange={(v) => void save("git.cleanup", v)}
             options={[
-              { value: "ask", label: "Ask every time" },
-              { value: "never", label: "Keep worktrees" },
+              { value: "ask", label: t("Ask every time") },
+              { value: "never", label: t("Keep worktrees") },
             ]}
           />
         </Field>
@@ -616,12 +640,13 @@ const SHORTCUTS: [string, string[]][] = [
 ];
 
 function Shortcuts() {
+  const t = useT();
   return (
-    <SettingCard title="Keyboard shortcuts" description="ORBIT is built to be driven from the keyboard.">
+    <SettingCard title={t("Keyboard shortcuts")} description={t("ORBIT is built to be driven from the keyboard.")}>
       <div className="-mx-5 border-t border-gray-a400">
         {SHORTCUTS.map(([label, keys]) => (
           <div key={label} className="flex h-11 items-center justify-between border-b border-gray-a400 px-5 text-label-14 last:border-b-0">
-            {label}
+            {t(label)}
             <span className="flex gap-1">
               {keys.map((k) => (
                 <Kbd key={k}>{k}</Kbd>
@@ -636,10 +661,11 @@ function Shortcuts() {
 
 export function SettingsView({ section }: { section: SettingsSection }) {
   const navigate = useUI((s) => s.navigate);
+  const t = useT();
   return (
     <div className="mx-auto flex w-full max-w-[1080px] gap-8 p-6">
       <nav className="sticky top-0 flex w-[200px] shrink-0 flex-col gap-0.5 self-start">
-        <h1 className="mb-3 px-2 text-heading-24">Settings</h1>
+        <h1 className="mb-3 px-2 text-heading-24">{t("Settings")}</h1>
         {SECTIONS.map((s) => (
           <button
             key={s.id}
@@ -650,7 +676,7 @@ export function SettingsView({ section }: { section: SettingsSection }) {
             )}
           >
             {s.icon}
-            {s.label}
+            {t(s.label)}
           </button>
         ))}
       </nav>

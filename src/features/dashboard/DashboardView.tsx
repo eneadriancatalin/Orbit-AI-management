@@ -5,6 +5,8 @@ import { api } from "@/services/backend";
 import { useUI } from "@/store/ui";
 import { isLive, useWorkspace } from "@/store/workspace";
 import { relativeTime } from "@/lib/format";
+import { useT, tr } from "@/lib/i18n";
+import { useSettings } from "@/store/settings";
 import { useNow } from "@/lib/useNow";
 import { cn } from "@/lib/cn";
 import { Segmented } from "@/components/ui/primitives";
@@ -30,7 +32,7 @@ function startOfDay(t: number) {
 }
 
 /** Buckets for the chart: hours of today, or days of the range. */
-function buckets(range: Range, now: number, first: number) {
+function buckets(range: Range, now: number, first: number, locale?: string) {
   if (range === "today") {
     const s = startOfDay(now);
     return Array.from({ length: 24 }, (_, h) => ({ start: s + h * HOUR, end: s + (h + 1) * HOUR, label: `${h}`, long: `${h}:00–${h + 1}:00` }));
@@ -43,8 +45,8 @@ function buckets(range: Range, now: number, first: number) {
     return {
       start: s,
       end: s + DAY,
-      label: days <= 7 ? d.toLocaleDateString(undefined, { weekday: "short" }) : `${d.getDate()}`,
-      long: d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }),
+      label: days <= 7 ? d.toLocaleDateString(locale, { weekday: "short" }) : `${d.getDate()}`,
+      long: d.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" }),
     };
   });
 }
@@ -99,7 +101,7 @@ function useOwner() {
       const g = s.groupId ? groups.find((x) => x.id === s.groupId) : undefined;
       if (g) return { key: `g:${g.id}`, name: g.name, icon: <GroupIcons members={projects.filter((p) => p.groupId === g.id)} max={2} /> };
       const p = byId.get(s.projectId) as Project | undefined;
-      return { key: s.projectId, name: p?.name ?? "Removed project", icon: p ? <ProjectIcon project={p} /> : <Layers className="size-4" /> };
+      return { key: s.projectId, name: p?.name ?? tr("Removed project"), icon: p ? <ProjectIcon project={p} /> : <Layers className="size-4" /> };
     };
   }, [projects, groups]);
 }
@@ -143,6 +145,7 @@ function Column({ title, icon, sessions, empty, right, accent }: { title: string
 }
 
 function HoursChart({ data }: { data: { label: string; long: string; ms: number }[] }) {
+  const t = useT();
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(...data.map((d) => d.ms), 1);
   // Gridlines at whole hours (or 15-minute steps when the busiest bucket is short).
@@ -174,7 +177,7 @@ function HoursChart({ data }: { data: { label: string; long: string; ms: number 
                 {hover === i && (
                   <div className="pointer-events-none absolute bottom-full z-10 mb-1 whitespace-nowrap rounded-md bg-bg-100 px-2.5 py-1.5 text-label-12 shadow-menu" style={{ bottom: `${(d.ms / top) * 100}%` }}>
                     <div className="text-gray-900">{d.long}</div>
-                    <div className="tabular font-medium text-gray-1000">{fmtSpan(d.ms)} working</div>
+                    <div className="tabular font-medium text-gray-1000">{t("{span} working", { span: fmtSpan(d.ms) })}</div>
                   </div>
                 )}
               </div>
@@ -199,6 +202,9 @@ export function DashboardView() {
   const [intervals, setIntervals] = useState<ActivityInterval[]>([]);
   const now = useNow(30_000);
   const owner = useOwner();
+  const t = useT();
+  const lang = useSettings((s) => s.values["general.language"]);
+  const locale = lang === "ro" ? "ro-RO" : undefined;
 
   // Reload the time data on open, when sessions change state, and every minute.
   const statusKey = sessions.map((s) => s.status).join();
@@ -221,8 +227,8 @@ export function DashboardView() {
   const totalWork = working.reduce((n, i) => n + overlap(i, from, now), 0);
   const totalWait = parsed.filter((i) => i.kind === "waiting").reduce((n, i) => n + overlap(i, from, now), 0);
   const chart = useMemo(
-    () => buckets(range, now, first).map((b) => ({ ...b, ms: working.reduce((n, i) => n + overlap(i, b.start, Math.min(b.end, now)), 0) })),
-    [range, now, first, working],
+    () => buckets(range, now, first, locale).map((b) => ({ ...b, ms: working.reduce((n, i) => n + overlap(i, b.start, Math.min(b.end, now)), 0) })),
+    [range, now, first, working, locale],
   );
 
   const sessionById = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
@@ -252,41 +258,42 @@ export function DashboardView() {
     .slice(0, 30);
   const started = sessions.filter((s) => Date.parse(s.startedAt) >= from).length;
   const rangeLabel = range === "today" ? "today" : range === "7d" ? "last 7 days" : range === "30d" ? "last 30 days" : "all time";
+  const rangeText = t(rangeLabel);
 
   return (
     <div className="h-full overflow-y-auto bg-bg-200">
       <div className="mx-auto flex max-w-[1200px] flex-col gap-4 px-6 py-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-heading-24">Dashboard</h1>
-            <p className="text-copy-14 text-gray-900">What your agents are doing and how much they worked, {rangeLabel}.</p>
+            <h1 className="text-heading-24">{t("Dashboard")}</h1>
+            <p className="text-copy-14 text-gray-900">{t("What your agents are doing and how much they worked, {range}.", { range: rangeText })}</p>
           </div>
           <Segmented<Range>
             value={range}
             onChange={setRange}
             options={[
-              { value: "today", label: "Today" },
-              { value: "7d", label: "7 days" },
-              { value: "30d", label: "30 days" },
-              { value: "all", label: "All" },
+              { value: "today", label: t("Today") },
+              { value: "7d", label: t("7 days") },
+              { value: "30d", label: t("30 days") },
+              { value: "all", label: t("All") },
             ]}
           />
         </div>
 
         <div className="grid grid-cols-4 gap-3">
-          <Tile color="blue" tone="text-blue-900" icon={<Clock />} label="Agents worked" value={fmtSpan(totalWork)} hint={`${rangeLabel} · ${started} session${started === 1 ? "" : "s"} started`} />
-          <Tile color="purple" icon={<Hourglass />} label="Waited for you" value={fmtSpan(totalWait)} hint="time agents sat idle waiting for an answer" />
-          <Tile color="green" icon={<CircleDot />} label="Working now" value={workingNow.length} tone={workingNow.length ? "text-green-900" : undefined} hint={workingNow.length ? "agents producing output" : "nothing running"} />
-          <Tile color="amber" icon={<Hourglass />} label="Waiting for you" value={waitingNow.length} tone={waitingNow.length ? "text-amber-900" : undefined} hint={waitingNow.length ? "need your answer" : "all clear"} />
+          <Tile color="blue" tone="text-blue-900" icon={<Clock />} label={t("Agents worked")} value={fmtSpan(totalWork)} hint={started === 1 ? t("{range} · {n} session started", { range: rangeText, n: started }) : t("{range} · {n} sessions started", { range: rangeText, n: started })} />
+          <Tile color="purple" icon={<Hourglass />} label={t("Waited for you")} value={fmtSpan(totalWait)} hint={t("time agents sat idle waiting for an answer")} />
+          <Tile color="green" icon={<CircleDot />} label={t("Working now")} value={workingNow.length} tone={workingNow.length ? "text-green-900" : undefined} hint={workingNow.length ? t("agents producing output") : t("nothing running")} />
+          <Tile color="amber" icon={<Hourglass />} label={t("Waiting for you")} value={waitingNow.length} tone={waitingNow.length ? "text-amber-900" : undefined} hint={waitingNow.length ? t("need your answer") : t("all clear")} />
         </div>
 
         <div className="grid grid-cols-[3fr_2fr] gap-3">
-          <Panel title="Agent working time" right={range === "today" ? "per hour" : "per day"}>
+          <Panel title={t("Agent working time")} right={range === "today" ? t("per hour") : t("per day")}>
             <HoursChart data={chart} />
           </Panel>
-          <Panel title="By project" right={rangeLabel}>
+          <Panel title={t("By project")} right={rangeText}>
             <div className="flex max-h-[250px] flex-col overflow-y-auto">
-              {perOwner.length === 0 && <div className="py-10 text-center text-label-13 text-gray-800">No agent time in this period.</div>}
+              {perOwner.length === 0 && <div className="py-10 text-center text-label-13 text-gray-800">{t("No agent time in this period.")}</div>}
               {perOwner.map((r) => (
                 <div key={r.name} className="flex h-12 shrink-0 items-center gap-3 border-b border-gray-a300 px-4 last:border-b-0">
                   {r.icon}
@@ -300,7 +307,7 @@ export function DashboardView() {
                     </span>
                   </span>
                   <span className="tabular w-16 shrink-0 text-right text-label-12 text-gray-800">
-                    {r.sessions.size} session{r.sessions.size === 1 ? "" : "s"}
+                    {r.sessions.size === 1 ? t("{n} session", { n: r.sessions.size }) : t("{n} sessions", { n: r.sessions.size })}
                   </span>
                 </div>
               ))}
@@ -310,26 +317,26 @@ export function DashboardView() {
 
         <div className="grid grid-cols-3 gap-3">
           <Column
-            title="Waiting for you"
+            title={t("Waiting for you")}
             icon={<StatusDot status="waiting" />}
             sessions={waitingNow}
             accent="bg-amber-700"
-            empty="No agent is waiting for you."
+            empty={t("No agent is waiting for you.")}
             right={(s) => <span className="text-amber-900">{relativeTime(s.lastActivityAt, now)}</span>}
           />
-          <Column title="Working" accent="bg-green-700" icon={<StatusDot status="running" />} sessions={workingNow} empty="No agent is working right now." right={(s) => relativeTime(s.startedAt, now)} />
+          <Column title={t("Working")} accent="bg-green-700" icon={<StatusDot status="running" />} sessions={workingNow} empty={t("No agent is working right now.")} right={(s) => relativeTime(s.startedAt, now)} />
           <Column
-            title="Finished"
+            title={t("Finished")}
             icon={<CheckCircle2 className="size-3.5 text-gray-900" />}
             sessions={finished}
             accent="bg-blue-700"
-            empty={`Nothing finished ${rangeLabel === "all time" ? "yet" : rangeLabel}.`}
-            right={(s) => (s.status === "error" ? <span className="text-red-900">error</span> : relativeTime(s.endedAt!, now))}
+            empty={rangeLabel === "all time" ? t("Nothing finished yet.") : t("Nothing finished {range}.", { range: rangeText })}
+            right={(s) => (s.status === "error" ? <span className="text-red-900">{t("error")}</span> : relativeTime(s.endedAt!, now))}
           />
         </div>
 
         <p className="text-label-12 text-gray-800">
-          Working time counts the stretches when an agent was producing output; it stops a few seconds after the agent goes quiet. Time is recorded only while ORBIT is open.
+          {t("Working time counts the stretches when an agent was producing output; it stops a few seconds after the agent goes quiet. Time is recorded only while ORBIT is open.")}
         </p>
       </div>
     </div>

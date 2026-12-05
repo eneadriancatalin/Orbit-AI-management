@@ -1,14 +1,16 @@
+import { tr } from "@/lib/i18n";
+
 export function relativeTime(iso: string, now = Date.now()): string {
   const diff = Math.max(0, now - new Date(iso).getTime());
   const s = Math.floor(diff / 1000);
-  if (s < 10) return "just now";
-  if (s < 60) return `${s}s ago`;
+  if (s < 10) return tr("just now");
+  if (s < 60) return tr("{n}s ago", { n: s });
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return tr("{n}m ago", { n: m });
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return tr("{n}h ago", { n: h });
   const d = Math.floor(h / 24);
-  return `${d}d ago`;
+  return tr("{n}d ago", { n: d });
 }
 
 export function duration(fromIso: string, toIso: string | null, now = Date.now()): string {

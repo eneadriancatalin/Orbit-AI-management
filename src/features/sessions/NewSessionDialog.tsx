@@ -7,6 +7,7 @@ import { useSettings } from "@/store/settings";
 import { api } from "@/services/backend";
 import { cn } from "@/lib/cn";
 import { modKey } from "@/lib/format";
+import { useT, tr } from "@/lib/i18n";
 import { Dialog, Menu, MenuCheckItem, MenuContent, MenuLabel, MenuTrigger } from "@/components/ui/overlays";
 import { Button } from "@/components/ui/button";
 import { Input, Kbd, Textarea, Toggle } from "@/components/ui/primitives";
@@ -33,6 +34,7 @@ export function NewSessionDialog() {
   const openSession = useUI((s) => s.openSession);
   const { agents, projects, startSession, addProject } = useWorkspace();
   const prefix = useSettings((s) => s.values["git.branchPrefix"]);
+  const t = useT();
 
   const [agentId, setAgentId] = useState("");
   const [projectId, setProjectId] = useState("");
@@ -93,9 +95,9 @@ export function NewSessionDialog() {
       });
       close();
       openSession(s.id);
-      toast.success(`${agent!.name} started`, { description: useWt ? `Worktree on ${s.gitBranch}` : project!.name });
+      toast.success(tr("{agent} started", { agent: agent!.name }), { description: useWt ? tr("Worktree on {branch}", { branch: s.gitBranch ?? "" }) : project!.name });
     } catch (e) {
-      toast.error("Could not start session", { description: e instanceof Error ? e.message : String(e) });
+      toast.error(tr("Could not start session"), { description: e instanceof Error ? e.message : String(e) });
     } finally {
       setBusy(false);
     }
@@ -107,19 +109,19 @@ export function NewSessionDialog() {
     <Dialog
       open={open}
       onOpenChange={(o) => !o && close()}
-      title="New session"
-      description="Start an AI coding agent inside one of your projects."
+      title={t("New session")}
+      description={t("Start an AI coding agent inside one of your projects.")}
       width={620}
       footer={
         <>
           <span className="flex items-center gap-1.5 text-label-12 text-gray-900">
             <Kbd>{modKey}</Kbd>
-            <Kbd>Enter</Kbd> to start
+            <Kbd>Enter</Kbd> {t("to start")}
           </span>
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={close}>Cancel</Button>
+            <Button variant="secondary" onClick={close}>{t("Cancel")}</Button>
             <Button variant="primary" disabled={!canStart} loading={busy} onClick={() => void submit()}>
-              Start session
+              {t("Start session")}
             </Button>
           </div>
         </>
@@ -132,7 +134,7 @@ export function NewSessionDialog() {
         }}
       >
         <div>
-          <Label>Agent</Label>
+          <Label>{t("Agent")}</Label>
           <div className="grid grid-cols-2 gap-2">
             {agents.map((a) => {
               const missing = a.installState !== "installed";
@@ -151,7 +153,7 @@ export function NewSessionDialog() {
                   <span className="min-w-0 flex-1">
                     <span className="block text-label-14 font-medium">{a.name}</span>
                     <span className={cn("block text-label-12", missing ? "text-amber-900" : "text-gray-900")}>
-                      {missing ? installLabel(a.installState) : a.version ? `v${a.version}` : "Installed"}
+                      {missing ? installLabel(a.installState) : a.version ? `v${a.version}` : t("Installed")}
                     </span>
                   </span>
                   {active && <Check className="size-4 text-gray-1000" />}
@@ -164,9 +166,9 @@ export function NewSessionDialog() {
               <Info className="mt-0.5 size-4 shrink-0" />
               <span>
                 {agent.installState === "broken" ? (
-                  <>{agent.detectionError} Fix: <code className="font-mono text-[12px]">{agent.installHint}</code>, then re-scan in Settings → Agents.</>
+                  <>{agent.detectionError} {t("Fix:")} <code className="font-mono text-[12px]">{agent.installHint}</code>{t(", then re-scan in Settings → Agents.")}</>
                 ) : (
-                  <>{agent.name} wasn’t found. Install it with <code className="font-mono text-[12px]">{agent.installHint}</code>, then re-scan in Settings → Agents.</>
+                  <>{t("{agent} wasn’t found. Install it with", { agent: agent.name })} <code className="font-mono text-[12px]">{agent.installHint}</code>{t(", then re-scan in Settings → Agents.")}</>
                 )}
               </span>
             </div>
@@ -175,7 +177,7 @@ export function NewSessionDialog() {
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label>Project</Label>
+            <Label>{t("Project")}</Label>
             {noProjects ? (
               <Button
                 variant="secondary"
@@ -183,13 +185,13 @@ export function NewSessionDialog() {
                 prefix={<FolderPlus className="size-4" />}
                 onClick={() => void addProject().then((p) => p && setProjectId(p.id)).catch((e) => toast.error(String(e.message ?? e)))}
               >
-                Add a project folder…
+                {t("Add a project folder…")}
               </Button>
             ) : (
               <Menu>
                 <MenuTrigger asChild>
                   <Button variant="secondary" className="w-full justify-start" prefix={<FolderGit2 className="size-4 text-gray-900" />} suffix={<ChevronDown className="size-3.5 text-gray-700" />}>
-                    <span className="flex-1 truncate text-left">{project?.name ?? "Select a project"}</span>
+                    <span className="flex-1 truncate text-left">{project?.name ?? t("Select a project")}</span>
                   </Button>
                 </MenuTrigger>
                 <MenuContent className="max-h-[50vh] overflow-y-auto">
@@ -201,20 +203,20 @@ export function NewSessionDialog() {
             )}
           </div>
           <div>
-            <Label hint="optional">Session name</Label>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Fix flaky tests" autoFocus />
+            <Label hint={t("optional")}>{t("Session name")}</Label>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("e.g. Fix flaky tests")} autoFocus />
           </div>
         </div>
 
         <div>
-          <Label hint="sent to the agent when it starts">Initial prompt</Label>
-          <Textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the task for the agent… (leave empty to start an interactive session)" />
+          <Label hint={t("sent to the agent when it starts")}>{t("Initial prompt")}</Label>
+          <Textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t("Describe the task for the agent… (leave empty to start an interactive session)")} />
         </div>
 
         {agent?.capabilities.modelSelection && (
           <div>
-            <Label hint={agent.configuration.defaultModel ? `default: ${agent.configuration.defaultModel}` : "agent default if empty"}>Model</Label>
-            <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={agent.provider === "claude-code" ? "e.g. opus, sonnet, or a full model id" : "model id"} className="font-mono text-[13px]" />
+            <Label hint={agent.configuration.defaultModel ? t("default: {model}", { model: agent.configuration.defaultModel }) : t("agent default if empty")}>{t("Model")}</Label>
+            <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={agent.provider === "claude-code" ? t("e.g. opus, sonnet, or a full model id") : t("model id")} className="font-mono text-[13px]" />
           </div>
         )}
 
@@ -222,10 +224,10 @@ export function NewSessionDialog() {
           <div className="flex items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-1.5 text-label-14 font-medium">
-                <GitBranch className="size-4 text-gray-900" /> Isolated Git worktree
+                <GitBranch className="size-4 text-gray-900" /> {t("Isolated Git worktree")}
               </div>
               <div className="text-label-12 text-gray-900">
-                {project?.git.isRepo ? "Run the agent on its own branch and folder, without touching your checkout." : "Available for Git repositories."}
+                {project?.git.isRepo ? t("Run the agent on its own branch and folder, without touching your checkout.") : t("Available for Git repositories.")}
               </div>
             </div>
             <Toggle checked={useWt} disabled={!project?.git.isRepo} onChange={setWorktree} />
@@ -233,11 +235,11 @@ export function NewSessionDialog() {
           {useWt && (
             <div className="mt-3 grid grid-cols-[1fr_180px] gap-2">
               <div>
-                <div className="mb-1 text-label-12 text-gray-900">New branch</div>
+                <div className="mb-1 text-label-12 text-gray-900">{t("New branch")}</div>
                 <Input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder={effectiveBranch} className="font-mono text-[13px]" />
               </div>
               <div>
-                <div className="mb-1 text-label-12 text-gray-900">From</div>
+                <div className="mb-1 text-label-12 text-gray-900">{t("From")}</div>
                 <Menu>
                   <MenuTrigger asChild>
                     <Button variant="secondary" className="w-full justify-between font-mono text-[12px]" suffix={<ChevronDown className="size-3.5 text-gray-700" />}>
@@ -245,7 +247,7 @@ export function NewSessionDialog() {
                     </Button>
                   </MenuTrigger>
                   <MenuContent align="end" className="max-h-[40vh] overflow-y-auto">
-                    <MenuLabel>Base branch</MenuLabel>
+                    <MenuLabel>{t("Base branch")}</MenuLabel>
                     {branches.map((b) => (
                       <MenuCheckItem key={b} checked={b === baseBranch} onSelect={() => setBaseBranch(b)}>{b}</MenuCheckItem>
                     ))}

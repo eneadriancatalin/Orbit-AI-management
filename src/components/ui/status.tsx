@@ -1,6 +1,7 @@
 import type { SessionStatus } from "@/types/domain";
 import { cn } from "@/lib/cn";
 import { Badge, type BadgeTone } from "./primitives";
+import { useT } from "@/lib/i18n";
 
 /** Single source of truth for status semantics across ORBIT. */
 export const STATUS: Record<SessionStatus, { label: string; tone: BadgeTone; dot: string; text: string }> = {
@@ -28,9 +29,10 @@ export function StatusDot({ status, className }: { status: SessionStatus; classN
 }
 
 export function StatusBadge({ status }: { status: SessionStatus }) {
+  const t = useT();
   return (
     <Badge tone={STATUS[status].tone} icon={<StatusDot status={status} className="size-1.5" />}>
-      {STATUS[status].label}
+      {t(STATUS[status].label)}
     </Badge>
   );
 }

@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { getTerminal } from "./registry";
 import { IconButton } from "@/components/ui/button";
+import { useT } from "@/lib/i18n";
 
 /** Mounts the session's persistent xterm instance and keeps it fitted. */
 export function TerminalPane({ sessionId, focusKey }: { sessionId: string; focusKey?: number }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -82,18 +84,18 @@ export function TerminalPane({ sessionId, focusKey }: { sessionId: string; focus
                 getTerminal(sessionId).term.focus();
               }
             }}
-            placeholder="Search output"
+            placeholder={t("Search output")}
             className="h-7 w-48 bg-transparent px-1 text-label-13 outline-none placeholder:text-gray-700"
           />
-          <IconButton size="tiny" onClick={() => find("prev")} aria-label="Previous match"><ChevronUp className="size-4" /></IconButton>
-          <IconButton size="tiny" onClick={() => find("next")} aria-label="Next match"><ChevronDown className="size-4" /></IconButton>
+          <IconButton size="tiny" onClick={() => find("prev")} aria-label={t("Previous match")}><ChevronUp className="size-4" /></IconButton>
+          <IconButton size="tiny" onClick={() => find("next")} aria-label={t("Next match")}><ChevronDown className="size-4" /></IconButton>
           <IconButton
             size="tiny"
             onClick={() => {
               setSearchOpen(false);
               getTerminal(sessionId).search.clearDecorations();
             }}
-            aria-label="Close search"
+            aria-label={t("Close search")}
           >
             <X className="size-4" />
           </IconButton>

@@ -4,6 +4,7 @@ import { runtime } from "@/services/backend";
 import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
+import { tr } from "@/lib/i18n";
 
 /** The session the last notification was about, so focusing ORBIT can open it. */
 let pending: { sessionId: string; at: number } | null = null;
@@ -67,7 +68,12 @@ export function notifyTransition(prev: Session | undefined, next: Session) {
   if (values["notify.sound"]) chime(waiting ? "waiting" : "finished");
   if (values["notify.desktop"] && !document.hasFocus()) {
     pending = { sessionId: next.id, at: Date.now() };
-    const title = `${where ?? "ORBIT"}: ${waiting ? "the agent is waiting for you" : next.status === "error" ? "the agent stopped with an error" : "the agent finished"}`;
+    const w = where ?? "ORBIT";
+    const title = waiting
+      ? tr("{where}: the agent is waiting for you", { where: w })
+      : next.status === "error"
+        ? tr("{where}: the agent stopped with an error", { where: w })
+        : tr("{where}: the agent finished", { where: w });
     void desktop(title, next.title);
   }
 }

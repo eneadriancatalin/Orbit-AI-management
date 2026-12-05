@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Bookmark,
   ChevronDown,
   Code2,
+  Copy,
   Columns2,
   Globe,
   ImageIcon,
@@ -11,6 +12,7 @@ import {
   GitBranch,
   History,
   Layers,
+  Lightbulb,
   Pencil,
   Play,
   Plus,
@@ -28,8 +30,8 @@ import { defaultTermSize, isLive, useWorkspace } from "@/store/workspace";
 import { duration, relativeTime } from "@/lib/format";
 import { useNow } from "@/lib/useNow";
 import { useSettings } from "@/store/settings";
-import { Segmented } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
+import { tr, useT } from "@/lib/i18n";
 import { api } from "@/services/backend";
 import { StatusDot } from "@/components/ui/status";
 import { Button, IconButton } from "@/components/ui/button";
@@ -61,12 +63,12 @@ export async function startIn(scope: Scope, prompt = "", agentId?: string, pickC
   const { agents, sessions, startSession } = useWorkspace.getState();
   const agent = agentId ? agents.find((a) => a.id === agentId) : defaultAgent(agents);
   if (!agent || agent.installState !== "installed") {
-    toast.error("No agent is installed", { description: "Install Claude Code (or another CLI), then re-scan in Settings → Agents." });
+    toast.error(tr("No agent is installed"), { description: tr("Install Claude Code (or another CLI), then re-scan in Settings → Agents.") });
     useUI.getState().navigate({ kind: "settings", section: "agents" });
     return false;
   }
   if (scope.kind === "group" && scope.members.length === 0) {
-    toast.error("This group has no projects yet", { description: "Right-click the group → Edit group to add some." });
+    toast.error(tr("This group has no projects yet"), { description: tr("Right-click the group → Edit group to add some.") });
     return false;
   }
   const n = sessions.filter((s) => inScope(scope, s)).length + 1;
@@ -76,7 +78,7 @@ export async function startIn(scope: Scope, prompt = "", agentId?: string, pickC
       projectId: scope.kind === "project" ? scope.project.id : scope.members[0].id,
       groupId: scope.kind === "group" ? scope.group.id : undefined,
       agentId: agent.id,
-      title: pickConversation ? "Earlier conversation" : firstLine ? firstLine.slice(0, 60) : `${agent.name} ${n}`,
+      title: pickConversation ? tr("Earlier conversation") : firstLine ? firstLine.slice(0, 60) : `${agent.name} ${n}`,
       prompt: pickConversation ? undefined : prompt.trim() || undefined,
       pickConversation,
       useWorktree: false,
@@ -95,13 +97,14 @@ async function startEach(members: Project[], prompt: string, agentId?: string) {
   let ok = 0;
   for (const p of members) if (await startIn({ kind: "project", project: p }, prompt, agentId, false, false)) ok++;
   if (ok) {
-    toast.success(`Started ${ok} agent${ok > 1 ? "s" : ""}, one per project`, { description: "Follow them on the Dashboard or under each project in the sidebar." });
+    toast.success(ok > 1 ? tr("Started {n} agents, one per project", { n: ok }) : tr("Started 1 agent"), { description: tr("Follow them on the Dashboard or under each project in the sidebar.") });
     useUI.getState().navigate({ kind: "dashboard" });
   }
 }
 
 function Tab({ session, active, visible, onClose }: { session: Session; active: boolean; visible?: boolean; onClose: () => void }) {
   const openSession = useUI((s) => s.openSession);
+  const t = useT();
   return (
     <div
       onClick={() => openSession(session.id)}
@@ -120,7 +123,7 @@ function Tab({ session, active, visible, onClose }: { session: Session; active: 
           onClose();
         }}
         className={cn("rounded p-0.5 text-gray-800 hover:bg-gray-a300 hover:text-gray-1000", !active && "opacity-0 group-hover:opacity-100")}
-        aria-label="Close tab"
+        aria-label={t("Close tab")}
       >
         <X className="size-3" />
       </button>
@@ -131,6 +134,7 @@ function Tab({ session, active, visible, onClose }: { session: Session; active: 
 /** Shown when a session's process has ended. */
 function EndedBar({ session }: { session: Session }) {
   const resumeSession = useWorkspace((s) => s.resumeSession);
+  const t = useT();
   const relaunch = async (mode: "resume" | "continue" | "new") => {
     try {
       resetTerminal(session.id);
@@ -141,19 +145,19 @@ function EndedBar({ session }: { session: Session }) {
   };
   return (
     <div className="flex shrink-0 items-center justify-between gap-3 border-t border-gray-a400 bg-bg-200 px-4 py-2.5 text-label-13 text-gray-900">
-      <span>{session.status === "error" ? `The agent exited with an error (code ${session.exitCode ?? "?"}).` : "This session has ended."}</span>
+      <span>{session.status === "error" ? t("The agent exited with an error (code {code}).", { code: session.exitCode ?? "?" }) : t("This session has ended.")}</span>
       <div className="flex gap-2">
         {session.resumable ? (
           <Button size="small" variant="primary" prefix={<History className="size-3.5" />} onClick={() => void relaunch("resume")}>
-            Resume conversation
+            {t("Resume conversation")}
           </Button>
         ) : (
           <Button size="small" variant="primary" prefix={<RotateCcw className="size-3.5" />} onClick={() => void relaunch("continue")}>
-            Continue
+            {t("Continue")}
           </Button>
         )}
         <Button size="small" prefix={<Play className="size-3.5" />} onClick={() => void relaunch("new")}>
-          Start fresh
+          {t("Start fresh")}
         </Button>
       </div>
     </div>
@@ -168,7 +172,27 @@ const GROUP_IDEAS = [
   "Find code that is duplicated across these projects",
 ];
 
+/** The group choice: one agent across every folder, or one agent per project. */
+function ModeCard({ active, icon, title, text, onClick }: { active: boolean; icon: ReactNode; title: string; text: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        "flex items-start gap-3 rounded-xl px-4 py-3 text-left transition-shadow",
+        active ? "bg-blue-700/10 shadow-[0_0_0_1.5px_var(--ds-blue-700)]" : "bg-bg-100 shadow-border hover:shadow-[0_0_0_1px_var(--ds-gray-alpha-500)]",
+      )}
+    >
+      <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg", active ? "bg-blue-700 text-white" : "bg-gray-a200 text-gray-900")}>{icon}</span>
+      <span className="min-w-0">
+        <span className="block text-label-14 font-medium text-gray-1000">{title}</span>
+        <span className="mt-0.5 block text-label-12 text-gray-900">{text}</span>
+      </span>
+    </button>
+  );
+}
+
 function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
+  const t = useT();
   const agents = useWorkspace((s) => s.agents);
   const installed = agents.filter((a) => a.installState === "installed");
   const [agentId, setAgentId] = useState(installed[0]?.id ?? "");
@@ -188,7 +212,7 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
     void useSettings
       .getState()
       .set("prompts.saved", [...saved, { id: crypto.randomUUID(), text, scope: forAll ? "all" : key }])
-      .then(() => toast.success("Prompt saved"))
+      .then(() => toast.success(tr("Prompt saved")))
       .catch(err);
   };
   const removePrompt = (id: string) => void useSettings.getState().set("prompts.saved", saved.filter((p) => p.id !== id)).catch(err);
@@ -196,7 +220,7 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
   const start = async (text = prompt) => {
     setBusy(true);
     if (scope.kind === "group" && each) {
-      if (!text.trim()) toast.error("Write the task first: each project gets its own agent with it.");
+      if (!text.trim()) toast.error(tr("Write the task first: each project gets its own agent with it."));
       else await startEach(scope.members, text, agent?.id);
     } else await startIn(scope, text, agent?.id);
     setBusy(false);
@@ -209,9 +233,9 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
 
   return (
     <div className="flex h-full justify-center overflow-y-auto px-6">
-      <div className="flex w-full max-w-[680px] flex-col gap-7 py-[8vh]">
+      <div className="flex w-full max-w-[720px] flex-col gap-6 py-[7vh]">
         <div>
-          <h2 className="text-heading-24">{group ? `What should the agent do across ${scope.group.name}?` : "What should the agent do?"}</h2>
+          <h2 className="text-heading-24">{group ? t("What should the agent do across {name}?", { name: scope.group.name }) : t("What should the agent do?")}</h2>
           {group ? (
             <div className="mt-3 flex flex-wrap gap-1.5">
               {scope.members.map((p) => (
@@ -220,17 +244,36 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
                   {p.name}
                 </span>
               ))}
-              {scope.members.length === 0 && <span className="text-copy-14 text-gray-900">No projects in this group yet.</span>}
+              {scope.members.length === 0 && <span className="text-copy-14 text-gray-900">{t("No projects in this group yet.")}</span>}
             </div>
           ) : (
             <p className="mt-1 font-mono text-[12px] text-gray-900">{scope.project.path}</p>
           )}
         </div>
 
+        {group && (
+          <div className="grid grid-cols-2 gap-2">
+            <ModeCard
+              active={!each}
+              icon={<Layers className="size-4" />}
+              title={t("One agent for the whole group")}
+              text={t("Sees every project at once. Good for comparing them, e.g. “check they have the same structure”.")}
+              onClick={() => setEach(false)}
+            />
+            <ModeCard
+              active={each}
+              icon={<Copy className="size-4" />}
+              title={t("One agent in each project")}
+              text={t("The same task, {n} separate agents working in parallel.", { n: scope.members.length })}
+              onClick={() => setEach(true)}
+            />
+          </div>
+        )}
+
         <div className="rounded-xl bg-bg-100 shadow-border transition-shadow focus-within:shadow-focus">
           <textarea
             autoFocus
-            rows={4}
+            rows={6}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -242,8 +285,8 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
             }}
             placeholder={
               group
-                ? "Describe the task for all these projects and press Enter… (Shift+Enter for a new line)"
-                : "Describe the task and press Enter… (Shift+Enter for a new line, or leave empty and just start)"
+                ? t("Describe the task for all these projects and press Enter… (Shift+Enter for a new line)")
+                : t("Describe the task and press Enter… (Shift+Enter for a new line, or leave empty and just start)")
             }
             className="block w-full resize-none rounded-t-xl bg-transparent px-4 py-3.5 text-copy-14 text-gray-1000 outline-none placeholder:text-gray-700"
           />
@@ -264,60 +307,46 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
                 </MenuContent>
               </Menu>
             ) : (
-              <span className="px-1 text-label-13 text-gray-900">{agent ? agent.name : "No agent installed"}</span>
+              <span className="px-1 text-label-13 text-gray-900">{agent ? agent.name : t("No agent installed")}</span>
             )}
             <div className="flex items-center gap-2">
               <Menu>
-                <Tooltip content="Save this prompt">
-                  <MenuTrigger asChild>
-                    <IconButton disabled={!prompt.trim()} aria-label="Save prompt">
-                      <Bookmark className="size-4" />
-                    </IconButton>
-                  </MenuTrigger>
-                </Tooltip>
+                <MenuTrigger asChild>
+                  <Button size="small" variant="tertiary" disabled={!prompt.trim()} prefix={<Bookmark className="size-3.5" />}>
+                    {t("Save prompt")}
+                  </Button>
+                </MenuTrigger>
                 <MenuContent align="end">
                   <MenuItem icon={<Bookmark />} onSelect={() => savePrompt(false)}>
-                    Save for {scope.kind === "project" ? "this project" : "this group"}
+                    {scope.kind === "project" ? t("Save for this project") : t("Save for this group")}
                   </MenuItem>
                   <MenuItem icon={<Bookmark />} onSelect={() => savePrompt(true)}>
-                    Save for all projects
+                    {t("Save for all projects")}
                   </MenuItem>
                 </MenuContent>
               </Menu>
-              {agent?.id === "claude-code" && !group && (
-                <Tooltip content="Claude's list of earlier conversations in this folder, including the ones from VS Code or a terminal">
-                  <Button variant="tertiary" disabled={busy} prefix={<History className="size-3.5" />} onClick={() => void pick()}>
-                    Continue earlier conversation
-                  </Button>
-                </Tooltip>
-              )}
               <Button variant="primary" loading={busy} disabled={!agent} prefix={<Play className="size-3.5" />} onClick={() => void start()}>
-                Start
+                {t("Start")}
               </Button>
             </div>
           </div>
         </div>
 
-        {group && (
-          <div className="-mt-3 flex items-center gap-3">
-            <Segmented<"one" | "each">
-              value={each ? "each" : "one"}
-              onChange={(v) => setEach(v === "each")}
-              options={[
-                { value: "one", label: "One agent for all", title: "A single agent that sees every project in the group" },
-                { value: "each", label: "One agent per project", title: "The same task, a separate agent in each project, in parallel" },
-              ]}
-            />
-            <span className="text-label-12 text-gray-800">
-              {each ? `${scope.members.length} agents, each in its own folder and conversation` : "One conversation across all the folders"}
-            </span>
+        {agent?.id === "claude-code" && !group && (
+          <div className="-mt-3">
+            <Tooltip content={t("Claude's list of earlier conversations in this folder, including the ones from VS Code or a terminal")}>
+              <button disabled={busy} onClick={() => void pick()} className="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-label-13 text-gray-900 hover:text-gray-1000 disabled:opacity-50">
+                <History className="size-3.5" />
+                {t("Or continue an earlier conversation")}
+              </button>
+            </Tooltip>
           </div>
         )}
 
         {mySaved.length > 0 && (
           <div>
             <div className="mb-2 flex items-center gap-1.5 text-label-13 font-medium text-gray-900">
-              <Bookmark className="size-3.5" /> Saved prompts
+              <Bookmark className="size-3.5" /> {t("Saved prompts")}
             </div>
             <div className="flex flex-wrap gap-2">
               {mySaved.map((p) => (
@@ -325,8 +354,8 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
                   <button onClick={() => setPrompt(p.text)} title={p.text} className="max-w-[520px] truncate py-2 pl-3 pr-1 text-left text-label-13 text-gray-1000">
                     {p.text}
                   </button>
-                  {p.scope === "all" && <span className="px-1 text-[10px] uppercase tracking-wide text-blue-900">all</span>}
-                  <button onClick={() => removePrompt(p.id)} aria-label="Delete saved prompt" className="mr-1 rounded p-1 text-gray-800 opacity-0 hover:bg-gray-a200 hover:text-gray-1000 group-hover:opacity-100">
+                  {p.scope === "all" && <span className="px-1 text-[10px] uppercase tracking-wide text-blue-900">{t("all")}</span>}
+                  <button onClick={() => removePrompt(p.id)} aria-label={t("Delete saved prompt")} className="mr-1 rounded p-1 text-gray-800 opacity-0 hover:bg-gray-a200 hover:text-gray-1000 group-hover:opacity-100">
                     <X className="size-3" />
                   </button>
                 </span>
@@ -336,17 +365,17 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
         )}
 
         <div>
-          <div className="mb-2 flex items-center gap-1.5 text-label-13 font-medium text-gray-900">
-            <Sparkles className="size-3.5" /> Ideas
+          <div className="mb-2 flex items-center gap-1.5 text-label-12 text-gray-800">
+            <Sparkles className="size-3.5" /> {t("Ideas")}
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {(group ? GROUP_IDEAS : PROJECT_IDEAS).map((idea) => (
               <button
                 key={idea}
-                onClick={() => setPrompt(idea)}
-                className="rounded-lg bg-bg-100 px-3.5 py-3 text-left text-label-13 text-gray-1000 shadow-border transition-colors hover:bg-gray-a100"
+                onClick={() => setPrompt(t(idea))}
+                className="rounded-full bg-gray-a100 px-3 py-1.5 text-left text-label-12 text-gray-900 transition-colors hover:bg-gray-a200 hover:text-gray-1000"
               >
-                {idea}
+                {t(idea)}
               </button>
             ))}
           </div>
@@ -354,7 +383,7 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
 
         {history.length > 0 && (
           <div>
-            <div className="mb-2 text-label-13 font-medium text-gray-900">Earlier sessions</div>
+            <div className="mb-2 text-label-13 font-medium text-gray-900">{t("Earlier sessions")}</div>
             <div className="overflow-hidden rounded-xl bg-bg-100 shadow-border">
               {history.slice(0, 8).map((s) => (
                 <button
@@ -370,6 +399,13 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
             </div>
           </div>
         )}
+
+        <div className="flex items-start gap-2 rounded-lg bg-gray-a100 px-3 py-2.5 text-label-12 text-gray-900">
+          <Lightbulb className="mt-px size-3.5 shrink-0 text-amber-900" />
+          <span>
+            {t("Ctrl+Tab switches between sessions. Right-click a project for Rename. Drag projects onto a group to add them.")}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -402,6 +438,7 @@ function Pane({
   onClosePane: () => void;
 }) {
   const now = useNow(1000);
+  const t = useT();
   const st = session ? STATUS_TEXT[session.status] : null;
   const images = useSessionImages(session?.id, !!session && isLive(session));
   const [showImages, setShowImages] = useState(false);
@@ -415,15 +452,20 @@ function Pane({
     >
       {session && (
         <div className={cn("flex h-9 shrink-0 items-center gap-2 border-b border-gray-a300 bg-bg-200 px-3 text-label-13", split && !focused && "opacity-70")}>
-          <StatusDot status={session.status} />
-          <span className="min-w-0 truncate font-medium text-gray-1000" title={session.initialPrompt ?? session.title}>
-            {session.title}
-          </span>
-          <span className={cn("shrink-0 rounded-full px-2 text-label-12 font-medium leading-5", st!.tone)}>{st!.label}</span>
+          {/* The tab above already names the session; in split view each pane says which one it shows. */}
+          {split && (
+            <>
+              <StatusDot status={session.status} />
+              <span className="min-w-0 truncate font-medium text-gray-1000" title={session.initialPrompt ?? session.title}>
+                {session.title}
+              </span>
+            </>
+          )}
+          <span className={cn("shrink-0 rounded-full px-2 text-label-12 font-medium leading-5", st!.tone)}>{t(st!.label)}</span>
           <span className="tabular shrink-0 text-gray-800">{duration(session.startedAt, session.endedAt, now)}</span>
           <span className="flex-1" />
           {(images.length > 0 || showImages) && (
-            <Tooltip content="Images the agent made, read or mentioned">
+            <Tooltip content={t("Images the agent made, read or mentioned")}>
               <button
                 onClick={() => setShowImages((v) => !v)}
                 className={cn(
@@ -432,14 +474,14 @@ function Pane({
                 )}
               >
                 <ImageIcon className="size-3.5" />
-                Images
+                {t("Images")}
                 <span className="tabular">{images.length}</span>
               </button>
             </Tooltip>
           )}
           {split && (
-            <Tooltip content="Close this pane (the session keeps running)">
-              <IconButton size="tiny" onClick={onClosePane} aria-label="Close pane">
+            <Tooltip content={t("Close this pane (the session keeps running)")}>
+              <IconButton size="tiny" onClick={onClosePane} aria-label={t("Close pane")}>
                 <X className="size-3.5" />
               </IconButton>
             </Tooltip>
@@ -448,8 +490,8 @@ function Pane({
       )}
       {!session && split && (
         <div className="flex h-9 shrink-0 items-center justify-between border-b border-gray-a300 bg-bg-200 px-3 text-label-13 text-gray-900">
-          New agent
-          <IconButton size="tiny" onClick={onClosePane} aria-label="Close pane">
+          {t("New agent")}
+          <IconButton size="tiny" onClick={onClosePane} aria-label={t("Close pane")}>
             <X className="size-3.5" />
           </IconButton>
         </div>
@@ -475,6 +517,7 @@ function Pane({
 function StatusBar({ scope }: { scope: Scope }) {
   const sessions = useWorkspace((s) => s.sessions);
   const info = useWorkspace((s) => s.info);
+  const t = useT();
   const live = sessions.filter(isLive);
   const working = live.filter((s) => s.status === "running").length;
   const waiting = live.filter((s) => s.status === "waiting").length;
@@ -483,7 +526,7 @@ function StatusBar({ scope }: { scope: Scope }) {
   return (
     <div className="flex h-7 shrink-0 items-center gap-4 border-t border-gray-a400 bg-bg-200 px-3 font-mono text-[11px] text-gray-900">
       {p ? (
-        <button onClick={() => void api.openFolder({ projectId: p.id }).catch(err)} className="flex min-w-0 items-center gap-1.5 truncate hover:text-gray-1000" title="Open folder">
+        <button onClick={() => void api.openFolder({ projectId: p.id }).catch(err)} className="flex min-w-0 items-center gap-1.5 truncate hover:text-gray-1000" title={t("Open folder")}>
           <FolderOpen className="size-3 shrink-0" />
           <span className="truncate">{p.path}</span>
         </button>
@@ -491,7 +534,7 @@ function StatusBar({ scope }: { scope: Scope }) {
         scope.kind === "group" && (
           <span className="flex items-center gap-1.5">
             <Layers className="size-3" />
-            {scope.members.length} project{scope.members.length === 1 ? "" : "s"}
+            {scope.members.length === 1 ? t("1 project") : t("{n} projects", { n: scope.members.length })}
           </span>
         )
       )}
@@ -507,21 +550,21 @@ function StatusBar({ scope }: { scope: Scope }) {
           )}
         </span>
       )}
-      {changed > 0 && <span className="shrink-0 text-amber-900">{changed} changed</span>}
+      {changed > 0 && <span className="shrink-0 text-amber-900">{t("{n} changed", { n: changed })}</span>}
       <span className="flex-1" />
       {working > 0 && (
         <span className="flex shrink-0 items-center gap-1.5">
           <span className="size-1.5 animate-pulse rounded-full bg-green-700" />
-          {working} working
+          {t("{n} working", { n: working })}
         </span>
       )}
       {waiting > 0 && (
         <span className="flex shrink-0 items-center gap-1.5 text-amber-900">
           <span className="size-1.5 rounded-full bg-amber-700" />
-          {waiting} waiting for you
+          {t("{n} waiting for you", { n: waiting })}
         </span>
       )}
-      {live.length === 0 && <span className="shrink-0">No agents running</span>}
+      {live.length === 0 && <span className="shrink-0">{t("No agents running")}</span>}
       {info && <span className="shrink-0 text-gray-700">ORBIT {info.version}</span>}
     </div>
   );
@@ -530,18 +573,19 @@ function StatusBar({ scope }: { scope: Scope }) {
 /** "Open website" menu: local dev servers the agents started, and the project's domain. */
 function SiteMenu({ projectId }: { projectId: string }) {
   const [links, setLinks] = useState<{ label: string; url: string }[] | null>(null);
+  const t = useT();
   return (
     <Menu onOpenChange={(o) => o && void api.projectLinks(projectId).then(setLinks).catch(() => setLinks([]))}>
-      <Tooltip content="Open website">
+      <Tooltip content={t("Open website")}>
         <MenuTrigger asChild>
-          <IconButton aria-label="Open website">
+          <IconButton aria-label={t("Open website")}>
             <Globe className="size-4" />
           </IconButton>
         </MenuTrigger>
       </Tooltip>
       <MenuContent align="end">
-        {links === null && <div className="px-3 py-2 text-label-13 text-gray-900">Looking…</div>}
-        {links?.length === 0 && <div className="max-w-[260px] px-3 py-2 text-label-13 text-gray-900">No address found. Start the dev server from an agent (e.g. “run npm run dev”) and it shows up here.</div>}
+        {links === null && <div className="px-3 py-2 text-label-13 text-gray-900">{t("Looking…")}</div>}
+        {links?.length === 0 && <div className="max-w-[260px] px-3 py-2 text-label-13 text-gray-900">{t("No address found. Start the dev server from an agent (e.g. “run npm run dev”) and it shows up here.")}</div>}
         {links?.map((l) => (
           <MenuItem key={l.url} icon={<Globe />} onSelect={() => void api.openUrl(l.url).catch(err)}>
             {l.label}
@@ -581,6 +625,7 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
   const storedLayout = useUI((s) => s.layouts[key]);
   const route = useUI((s) => s.route);
   const { closeTerminal, setLastTab, setLayout, openDiff, ask, navigate } = useUI.getState();
+  const t = useT();
 
   const mine = useMemo(() => (scope ? sessions.filter((s) => inScope(scope, s)) : []), [sessions, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabs = useMemo(
@@ -667,9 +712,9 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
   const closeTab = async (s: Session) => {
     if (isLive(s)) {
       const ok = await ask({
-        title: `Stop “${s.title}”?`,
-        description: "Closing a running tab stops the agent (Ctrl+C, then its process tree ends). Files are not touched. You can resume the conversation later.",
-        confirmLabel: "Stop and close",
+        title: tr("Stop “{title}”?", { title: s.title }),
+        description: tr("Closing a running tab stops the agent (Ctrl+C, then its process tree ends). Files are not touched. You can resume the conversation later."),
+        confirmLabel: tr("Stop and close"),
         danger: true,
       });
       if (!ok) return;
@@ -680,7 +725,7 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
   };
 
   const removeHistory = async (s: Session) => {
-    const ok = await ask({ title: "Delete this session?", description: "Removes it and its saved output from ORBIT. Project files are not touched.", confirmLabel: "Delete", danger: true });
+    const ok = await ask({ title: tr("Delete this session?"), description: tr("Removes it and its saved output from ORBIT. Project files are not touched."), confirmLabel: tr("Delete"), danger: true });
     if (!ok) return;
     try {
       await deleteSession(s.id);
@@ -714,7 +759,7 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
               <GroupIcons members={scope.members} />
               <span className="max-w-[220px] truncate text-label-14 font-medium">{scope.group.name}</span>
               <span className="rounded-full bg-gray-a200 px-2 py-0.5 text-label-12 text-gray-900">
-                {scope.members.length} project{scope.members.length === 1 ? "" : "s"}
+                {scope.members.length === 1 ? t("1 project") : t("{n} projects", { n: scope.members.length })}
               </span>
             </>
           )}
@@ -725,27 +770,27 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
             <Tab key={s.id} session={s} active={s.id === focusedId} visible={layout.panes.includes(s.id)} onClose={() => void closeTab(s)} />
           ))}
           {focusedSession && !tabs.some((t) => t.id === focusedSession.id) && <Tab session={focusedSession} active onClose={() => void closeTab(focusedSession)} />}
-          <Tooltip content="New agent" shortcut="Ctrl N">
-            <IconButton size="tiny" className="shrink-0" onClick={() => navigate(freshRoute(scope))} aria-label="New agent">
+          <Tooltip content={t("New agent")} shortcut="Ctrl N">
+            <IconButton size="tiny" className="shrink-0" onClick={() => navigate(freshRoute(scope))} aria-label={t("New agent")}>
               <Plus className="size-4" />
             </IconButton>
           </Tooltip>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Tooltip content={split ? "Back to one pane" : "Split: two sessions side by side"}>
-            <IconButton active={split} onClick={toggleSplit} aria-label="Toggle split view">
+          <Tooltip content={split ? t("Back to one pane") : t("Split: two sessions side by side")}>
+            <IconButton active={split} onClick={toggleSplit} aria-label={t("Toggle split view")}>
               <Columns2 className="size-4" />
             </IconButton>
           </Tooltip>
           {focusedSession && g?.isRepo && (
             <Button size="small" variant="tertiary" prefix={<FileDiff className="size-4" />} onClick={() => openDiff(focusedSession.id)}>
-              Changes
+              {t("Changes")}
             </Button>
           )}
           {scope.kind === "project" && (
             <>
-              <Tooltip content="Open in VS Code">
-                <IconButton onClick={() => void api.openInEditor(scope.project.id).catch(err)} aria-label="Open in VS Code">
+              <Tooltip content={t("Open in VS Code")}>
+                <IconButton onClick={() => void api.openInEditor(scope.project.id).catch(err)} aria-label={t("Open in VS Code")}>
                   <Code2 className="size-4" />
                 </IconButton>
               </Tooltip>
@@ -753,41 +798,50 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
             </>
           )}
           {scope.kind === "project" ? (
-            <Tooltip content="Open folder">
-              <IconButton onClick={() => void api.openFolder({ projectId: scope.project.id }).catch(err)} aria-label="Open folder">
+            <Tooltip content={t("Open folder")}>
+              <IconButton onClick={() => void api.openFolder({ projectId: scope.project.id }).catch(err)} aria-label={t("Open folder")}>
                 <FolderOpen className="size-4" />
               </IconButton>
             </Tooltip>
           ) : (
-            <Tooltip content="Edit group">
-              <IconButton onClick={() => useUI.getState().openGroupDialog({ groupId: scope.group.id })} aria-label="Edit group">
+            <Tooltip content={t("Edit group")}>
+              <IconButton onClick={() => useUI.getState().openGroupDialog({ groupId: scope.group.id })} aria-label={t("Edit group")}>
                 <Pencil className="size-4" />
               </IconButton>
             </Tooltip>
           )}
-          {focusedSession && (
+          {(focusedSession || scope.kind === "project") && (
             <Menu>
-              <MenuTrigger asChild>
-                <IconButton aria-label="Session options">
-                  <Settings2 className="size-4" />
-                </IconButton>
-              </MenuTrigger>
+              <Tooltip content={t("More options")}>
+                <MenuTrigger asChild>
+                  <IconButton aria-label={t("More options")}>
+                    <Settings2 className="size-4" />
+                  </IconButton>
+                </MenuTrigger>
+              </Tooltip>
               <MenuContent align="end">
-                {isLive(focusedSession) ? (
-                  <MenuItem icon={<Square />} danger onSelect={() => void closeTab(focusedSession)}>
-                    Stop session
-                  </MenuItem>
-                ) : (
-                  <MenuItem icon={<Trash2 />} danger onSelect={() => void removeHistory(focusedSession)}>
-                    Delete session
-                  </MenuItem>
-                )}
                 {scope.kind === "project" && (
                   <>
-                    <MenuSeparator />
-                    <MenuItem icon={<Plus />} onSelect={() => useUI.getState().openNewSession({ projectId: scope.project.id })}>
-                      New session with options…
+                    <MenuItem icon={<Pencil />} onSelect={() => useUI.setState({ renameProjectId: scope.project.id })}>
+                      {t("Rename project…")}
                     </MenuItem>
+                    <MenuItem icon={<Plus />} onSelect={() => useUI.getState().openNewSession({ projectId: scope.project.id })}>
+                      {t("New session with options…")}
+                    </MenuItem>
+                  </>
+                )}
+                {focusedSession && (
+                  <>
+                    {scope.kind === "project" && <MenuSeparator />}
+                    {isLive(focusedSession) ? (
+                      <MenuItem icon={<Square />} danger onSelect={() => void closeTab(focusedSession)}>
+                        {t("Stop session")}
+                      </MenuItem>
+                    ) : (
+                      <MenuItem icon={<Trash2 />} danger onSelect={() => void removeHistory(focusedSession)}>
+                        {t("Delete session")}
+                      </MenuItem>
+                    )}
                   </>
                 )}
               </MenuContent>
