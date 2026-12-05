@@ -6,7 +6,7 @@
  * `src/services/backend.ts` may import it; the UI shows a "Preview data"
  * badge whenever these fixtures are the data source.
  */
-import type { Agent, AgentCapabilities, Group, Project, Session, SessionEvent } from "@/types/domain";
+import type { ActivityInterval, Agent, AgentCapabilities, Group, Project, Session, SessionEvent } from "@/types/domain";
 
 const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
@@ -135,3 +135,29 @@ export const mockTerminalTranscript: Record<string, string[]> = {
   ],
   "ses-1": ["\x1b[2m$ claude\x1b[0m", "", "\x1b[32m●\x1b[0m Reading src-tauri/src/lib.rs", "\x1b[33m●\x1b[0m Running cargo check …"],
 };
+
+/** Two weeks of plausible working/waiting stretches for the preview dashboard. */
+export function mockActivity(): ActivityInterval[] {
+  const out: ActivityInterval[] = [];
+  const ids = ["ses-1", "ses-2", "ses-3", "ses-4", "ses-5"];
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  for (let d = 13; d >= 0; d--) {
+    const day = new Date();
+    day.setHours(9, 0, 0, 0);
+    day.setDate(day.getDate() - d);
+    if (day.getDay() === 0 || day.getDay() === 6) continue;
+    let t = day.getTime() + rnd() * 3600e3;
+    const blocks = 2 + Math.floor(rnd() * 5);
+    for (let b = 0; b < blocks; b++) {
+      const sid = ids[Math.floor(rnd() * ids.length)];
+      const work = (15 + rnd() * 70) * 60e3;
+      const wait = (3 + rnd() * 25) * 60e3;
+      if (t + work > Date.now()) break;
+      out.push({ sessionId: sid, kind: "working", start: new Date(t).toISOString(), end: new Date(t + work).toISOString() });
+      out.push({ sessionId: sid, kind: "waiting", start: new Date(t + work).toISOString(), end: new Date(t + work + wait).toISOString() });
+      t += work + wait + rnd() * 40 * 60e3;
+    }
+  }
+  return out;
+}

@@ -385,12 +385,34 @@ pub fn delete_session(c: &Connection, id: &str) -> AppResult<()> {
 /// Sessions marked live in the DB whose process could not survive an ORBIT
 /// restart (ORBIT owns the PTY). Returns their ids.
 pub fn reconcile_orphans(c: &Connection) -> AppResult<Vec<String>> {
-    let mut st = c.prepare("SELECT id FROM session WHERE status IN ('running', 'waiting', 'starting')")?;
-    let ids = st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
-    for id in &ids {
+    let mut st = c.prepare("SELECT id, last_activity_at FROM session WHERE status IN ('running', 'waiting', 'starting')")?;
+    let rows = st
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (id, last) in &rows {
         finish_session(c, id, "stopped", None)?;
+        // Dated at the session's last activity (≈ when ORBIT closed), not now,
+        // so the time ORBIT was closed is not counted as agent time.
+        c.execute("UPDATE session SET ended_at = ?2 WHERE id = ?1", params![id, last])?;
+        c.execute(
+            "INSERT INTO session_event (session_id, event_type, content, timestamp) VALUES (?1, 'session.stopped', ?2, ?3)",
+            params![id, "ORBIT was closed; the process ended with it. Resume or restart the session.", last],
+        )?;
     }
-    Ok(ids)
+    Ok(rows.into_iter().map(|(id, _)| id).collect())
+}
+
+/// Status changes of every session, oldest first, for time accounting.
+pub fn status_timeline(c: &Connection) -> AppResult<Vec<(String, String, String)>> {
+    let mut st = c.prepare(
+        "SELECT session_id, event_type, timestamp FROM session_event
+         WHERE event_type IN ('session.started', 'session.working', 'session.waiting', 'session.stopped', 'session.completed', 'session.error')
+         ORDER BY session_id, timestamp, id",
+    )?;
+    let rows = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
 }
 
 /* ------------------------------ events ------------------------------ */

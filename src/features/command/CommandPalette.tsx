@@ -1,6 +1,6 @@
 import { Command } from "cmdk";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { FileDiff, FolderPlus, Moon, Play, RefreshCw, Search, Settings, Square } from "lucide-react";
+import { FileDiff, FolderPlus, LayoutDashboard, Moon, Play, RefreshCw, Search, Settings, Square } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { useUI } from "@/store/ui";
@@ -129,6 +129,9 @@ export function CommandPalette() {
                     Stop “{activeSession.title}”
                   </Item>
                 )}
+                <Item icon={<LayoutDashboard />} onSelect={run(() => ui.navigate({ kind: "dashboard" }))} value="dashboard hours worked stats">
+                  Dashboard
+                </Item>
                 <Item icon={<FolderPlus />} onSelect={run(addProjectFlow)}>
                   Add project…
                 </Item>

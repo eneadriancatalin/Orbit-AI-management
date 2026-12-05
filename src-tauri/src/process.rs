@@ -297,7 +297,7 @@ fn read_loop(app: AppHandle, live: Arc<LiveSession>, mut reader: Box<dyn Read + 
         let was_waiting = *live.status.lock().unwrap() == "waiting";
         let typed_recently = live.last_input.lock().unwrap().map(|t| t.elapsed() < Duration::from_millis(600)).unwrap_or(false);
         if was_waiting && !typed_recently {
-            set_status(&app, &live, "running", None);
+            set_status(&app, &live, "running", Some(("session.working", "Agent is working again")));
         }
     }
     if !pending_bytes.is_empty() {

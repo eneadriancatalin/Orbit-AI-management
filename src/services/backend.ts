@@ -13,6 +13,7 @@ import type {
   AgentConfiguration,
   AppInfo,
   ChangedFile,
+  ActivityInterval,
   FileDiff,
   Group,
   Project,
@@ -55,6 +56,10 @@ export const api = {
   addProject: (path: string) => call<Project>("project_add", { path }),
   updateProject: (id: string, patch: { name?: string; pinned?: boolean }) => call<Project>("project_update", { id, ...patch }),
   removeProject: (id: string) => call<void>("project_remove", { id }),
+  async activity(): Promise<ActivityInterval[]> {
+    if (!runtime.isDesktop) return (await preview()).mockActivity();
+    return call("activity_intervals");
+  },
   async groups(): Promise<Group[]> {
     if (!runtime.isDesktop) return (await preview()).mockGroups;
     return call("groups_list");

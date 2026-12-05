@@ -271,12 +271,12 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
 }
 
 const STATUS_TEXT: Record<Session["status"], { label: string; tone: string }> = {
-  running: { label: "Working…", tone: "text-green-900" },
-  waiting: { label: "Waiting for you", tone: "text-amber-900" },
-  idle: { label: "Idle", tone: "text-gray-900" },
-  completed: { label: "Finished", tone: "text-gray-900" },
-  stopped: { label: "Stopped", tone: "text-gray-900" },
-  error: { label: "Exited with an error", tone: "text-red-900" },
+  running: { label: "Working…", tone: "bg-green-700/15 text-green-900" },
+  waiting: { label: "Waiting for you", tone: "bg-amber-700/20 text-amber-900" },
+  idle: { label: "Idle", tone: "bg-gray-a200 text-gray-900" },
+  completed: { label: "Finished", tone: "bg-blue-700/15 text-blue-900" },
+  stopped: { label: "Stopped", tone: "bg-gray-a200 text-gray-900" },
+  error: { label: "Exited with an error", tone: "bg-red-700/15 text-red-900" },
 };
 
 function Pane({
@@ -312,7 +312,7 @@ function Pane({
           <span className="min-w-0 truncate font-medium text-gray-1000" title={session.initialPrompt ?? session.title}>
             {session.title}
           </span>
-          <span className={cn("shrink-0", st!.tone)}>{st!.label}</span>
+          <span className={cn("shrink-0 rounded-full px-2 text-label-12 font-medium leading-5", st!.tone)}>{st!.label}</span>
           <span className="tabular shrink-0 text-gray-800">{duration(session.startedAt, session.endedAt, now)}</span>
           <span className="flex-1" />
           {split && (

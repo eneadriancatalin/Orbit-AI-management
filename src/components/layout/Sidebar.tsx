@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
-import { ChevronRight, FolderOpen, Layers, LogOut, Pencil, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
+import { ChevronRight, FolderOpen, LayoutDashboard, Layers, LogOut, Pencil, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
 import { useUI } from "@/store/ui";
@@ -70,7 +70,14 @@ function LiveSessions({ list, indent }: { list?: Session[]; indent: string }) {
         >
           <StatusDot status={s.status} className="size-1.5" />
           <span className="min-w-0 flex-1 truncate">{s.title}</span>
-          <span className={cn("shrink-0", s.status === "waiting" ? "text-amber-900" : "text-gray-700")}>{s.status === "waiting" ? "waiting" : "working"}</span>
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-1.5 text-[11px] font-medium leading-[18px]",
+              s.status === "waiting" ? "bg-amber-700/20 text-amber-900" : "bg-green-700/15 text-green-900",
+            )}
+          >
+            {s.status === "waiting" ? "waiting" : "working"}
+          </span>
         </button>
       ))}
     </>
@@ -83,8 +90,10 @@ function Row({ active, onClick, title, children, className }: { active: boolean;
       onClick={onClick}
       title={title}
       className={cn(
-        "group flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-label-14 transition-colors",
-        active ? "bg-gray-a200 text-gray-1000" : "text-gray-900 hover:bg-gray-a100 hover:text-gray-1000",
+        "group relative flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-label-14 transition-colors",
+        active
+          ? "bg-gray-a200 text-gray-1000 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r before:bg-blue-700"
+          : "text-gray-900 hover:bg-gray-a100 hover:text-gray-1000",
         className,
       )}
     >
@@ -104,6 +113,7 @@ export function Sidebar() {
   const sessions = useWorkspace((s) => s.sessions);
   const currentId = useCurrentProjectId();
   const currentGroup = useCurrentGroupId();
+  const waitingCount = sessions.filter((s) => isLive(s) && s.status === "waiting").length;
 
   // Drag & drop: drag a project onto a group to move it there, onto another
   // ungrouped project to make a new group with both, or out to ungroup it.
@@ -325,6 +335,18 @@ export function Sidebar() {
       <div className="flex h-12 shrink-0 items-center gap-2 px-4 text-gray-1000">
         <OrbitMark />
         <span className="text-[13px] font-semibold tracking-[0.18em]">ORBIT</span>
+      </div>
+
+      <div className="px-2 pb-1">
+        <Row active={route.kind === "dashboard"} onClick={() => navigate({ kind: "dashboard" })}>
+          <LayoutDashboard className="size-4" />
+          <span className="flex-1">Dashboard</span>
+          {waitingCount > 0 && (
+            <span className="tabular rounded-full bg-amber-700/20 px-1.5 text-label-12 font-medium text-amber-900" title={`${waitingCount} agent${waitingCount > 1 ? "s" : ""} waiting for you`}>
+              {waitingCount}
+            </span>
+          )}
+        </Row>
       </div>
 
       <div className="flex items-center justify-between px-4 pb-1 pt-2 text-label-12 font-medium text-gray-800">

@@ -400,6 +400,69 @@ fn group_dirs(state: &AppState, group_id: &str, agent: &AgentDto, target: &agent
     Ok((anchor, it.map(|p| p.path).collect()))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityInterval {
+    pub session_id: String,
+    /// "working" (agent producing output) or "waiting" (agent idle, waiting for you)
+    pub kind: &'static str,
+    pub start: String,
+    pub end: String,
+}
+
+/// Every working / waiting stretch of every session, built from the recorded
+/// status changes. A live session's current stretch runs until now.
+#[tauri::command]
+pub async fn activity_intervals(state: State<'_, AppState>) -> AppResult<Vec<ActivityInterval>> {
+    use chrono::{DateTime, Utc};
+    let rows = { db::status_timeline(&state.db.lock().unwrap())? };
+    let parse = |s: &str| DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&Utc));
+    let quiet = chrono::Duration::from_std(process::QUIET_FOR_WAITING).unwrap_or_default();
+    let now = Utc::now();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < rows.len() {
+        let sid = rows[i].0.clone();
+        let mut open: Option<(&'static str, DateTime<Utc>)> = None;
+        let close = |open: &mut Option<(&'static str, DateTime<Utc>)>, at: DateTime<Utc>, out: &mut Vec<ActivityInterval>| {
+            if let Some((kind, from)) = open.take() {
+                // The agent went quiet QUIET_FOR_WAITING before it was flagged as waiting.
+                let end = if kind == "working" { (at - quiet).max(from) } else { at };
+                if end > from {
+                    out.push(ActivityInterval { session_id: sid.clone(), kind, start: from.to_rfc3339(), end: end.to_rfc3339() });
+                }
+            }
+        };
+        while i < rows.len() && rows[i].0 == sid {
+            let (_, ev, ts) = &rows[i];
+            i += 1;
+            let Some(at) = parse(ts) else { continue };
+            match ev.as_str() {
+                "session.started" | "session.working" => {
+                    if !matches!(open, Some(("working", _))) {
+                        close(&mut open, at, &mut out);
+                        open = Some(("working", at));
+                    }
+                }
+                "session.waiting" => {
+                    if !matches!(open, Some(("waiting", _))) {
+                        let was_working = matches!(open, Some(("working", _)));
+                        close(&mut open, at, &mut out);
+                        open = Some(("waiting", if was_working { at - quiet } else { at }));
+                    }
+                }
+                _ => close(&mut open, at, &mut out),
+            }
+        }
+        if let Some((kind, from)) = open {
+            if state.pm.is_live(&sid) && now > from {
+                out.push(ActivityInterval { session_id: sid.clone(), kind, start: from.to_rfc3339(), end: now.to_rfc3339() });
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[tauri::command]
 pub async fn groups_list(state: State<'_, AppState>) -> AppResult<Vec<GroupRow>> {
     db::list_groups(&state.db.lock().unwrap())

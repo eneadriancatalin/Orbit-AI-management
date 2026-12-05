@@ -49,10 +49,7 @@ pub fn run() {
             let conn = db::open(&data_dir.join("orbit.db")).map_err(|e| e.to_string())?;
             // Sessions that were live when ORBIT last exited cannot be
             // reattached: ORBIT owned their PTY. Mark them stopped honestly.
-            let orphans = db::reconcile_orphans(&conn).unwrap_or_default();
-            for id in &orphans {
-                let _ = db::insert_event(&conn, id, "session.stopped", "ORBIT was closed; the process ended with it. Resume or restart the session.");
-            }
+            let _ = db::reconcile_orphans(&conn);
             app.manage(AppState {
                 db: Mutex::new(conn),
                 pm: process::ProcessManager::default(),
@@ -98,6 +95,7 @@ pub fn run() {
             commands::settings_set,
             commands::take_pending_open,
             commands::project_icon,
+            commands::activity_intervals,
             commands::groups_list,
             commands::group_create,
             commands::group_rename,

@@ -67,6 +67,14 @@ export interface Project {
   groupId?: string | null;
 }
 
+/** A stretch of time a session spent working or waiting for you. */
+export interface ActivityInterval {
+  sessionId: string;
+  kind: "working" | "waiting";
+  start: string;
+  end: string;
+}
+
 /** A named set of projects; a group agent works across all of them. */
 export interface Group {
   id: string;

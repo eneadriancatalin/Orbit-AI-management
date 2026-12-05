@@ -5,6 +5,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
 import { GroupDialog } from "@/features/project/GroupDialog";
+import { DashboardView } from "@/features/dashboard/DashboardView";
 import { ProjectView } from "@/features/project/ProjectView";
 import { addProjectFlow } from "@/components/layout/Sidebar";
 import { OrbitMark } from "@/components/brand/Logo";
@@ -95,6 +96,7 @@ function MainContent() {
   const lastTab = useUI((s) => s.lastTab);
   if (!loaded) return null;
   if (route.kind === "settings") return <SettingsView section={route.section} />;
+  if (route.kind === "dashboard") return <DashboardView />;
   if (route.kind === "project" && projects.some((p) => p.id === route.projectId)) return <ProjectView key={route.projectId} projectId={route.projectId} fresh={route.fresh} />;
   if (route.kind === "group" && groups.some((g) => g.id === route.groupId)) return <ProjectView key={`g:${route.groupId}`} groupId={route.groupId} fresh={route.fresh} />;
   if (route.kind === "session") {

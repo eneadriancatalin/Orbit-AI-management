@@ -8,6 +8,7 @@ export type Route =
   | { kind: "sessions"; filter: SessionFilter }
   | { kind: "project"; projectId: string; /** show the start panel instead of the last tab */ fresh?: boolean }
   | { kind: "group"; groupId: string; fresh?: boolean }
+  | { kind: "dashboard" }
   | { kind: "agent"; agentId: string }
   | { kind: "session"; sessionId: string }
   | { kind: "activity" }
