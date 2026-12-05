@@ -88,20 +88,21 @@
   color-scheme: light;
 }
 
+/* Soft dark, close to VS Code's Dark Modern: grey surfaces and off-white text, easier on the eyes than white on black. */
 .dark {
-  --ds-background-100: #0a0a0a;
-  --ds-background-200: #000000;
+  --ds-background-100: #1f1f1f;
+  --ds-background-200: #181818;
 
-  --ds-gray-100: #1a1a1a;
-  --ds-gray-200: #1f1f1f;
-  --ds-gray-300: #292929;
-  --ds-gray-400: #2e2e2e;
-  --ds-gray-500: #454545;
-  --ds-gray-600: #878787;
-  --ds-gray-700: #8f8f8f;
-  --ds-gray-800: #7c7c7c;
-  --ds-gray-900: #a1a1a1;
-  --ds-gray-1000: #ededed;
+  --ds-gray-100: #252525;
+  --ds-gray-200: #2a2a2a;
+  --ds-gray-300: #313131;
+  --ds-gray-400: #3a3a3a;
+  --ds-gray-500: #4d4d4d;
+  --ds-gray-600: #8b8b8b;
+  --ds-gray-700: #949494;
+  --ds-gray-800: #8a8a8a;
+  --ds-gray-900: #a8a8a8;
+  --ds-gray-1000: #d4d4d4;
 
   --ds-gray-alpha-100: rgba(255, 255, 255, 0.06);
   --ds-gray-alpha-200: rgba(255, 255, 255, 0.09);

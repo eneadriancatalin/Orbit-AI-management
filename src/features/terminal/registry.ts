@@ -35,12 +35,12 @@ export function terminalTheme(): ITheme {
   const dark = document.documentElement.classList.contains("dark");
   return dark
     ? {
-        background: "#0a0a0a",
-        foreground: "#ededed",
-        cursor: "#ededed",
-        cursorAccent: "#0a0a0a",
+        background: "#1f1f1f",
+        foreground: "#cccccc",
+        cursor: "#cccccc",
+        cursorAccent: "#1f1f1f",
         selectionBackground: "rgba(0, 110, 254, 0.45)",
-        black: "#1f1f1f", red: "#ff6166", green: "#62c073", yellow: "#f2a20d", blue: "#47a8ff", magenta: "#bf7af0", cyan: "#0ac7b4", white: "#ededed",
+        black: "#3a3a3a", red: "#ff6166", green: "#62c073", yellow: "#f2a20d", blue: "#47a8ff", magenta: "#bf7af0", cyan: "#0ac7b4", white: "#cccccc",
         brightBlack: "#878787", brightRed: "#ff8589", brightGreen: "#7fd88f", brightYellow: "#ffc53d", brightBlue: "#70b8ff", brightMagenta: "#d09cf7", brightCyan: "#3dd9c6", brightWhite: "#ffffff",
       }
     : {
