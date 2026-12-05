@@ -1,24 +1,28 @@
 {
   "startedAt": "2026-12-05T13:13:00.000Z",
   "now": {
-    "task": "Curatenie + Command Palette",
-    "detail": "Scot ecranele vechi si las in Ctrl+K doar comenzile utile",
-    "since": "2026-12-05T14:19:15.877Z",
+    "task": "Instalator Windows",
+    "detail": "Build de release optimizat + pachete .msi si .exe (NSIS)",
+    "since": "2026-12-05T14:20:54.793Z",
     "steps": [
       {
-        "t": "Palette",
+        "t": "Build frontend",
         "s": "active"
       },
       {
-        "t": "Fisiere nefolosite",
+        "t": "Compilare Rust release",
         "s": "todo"
       },
       {
-        "t": "Verificare",
+        "t": "Pachet MSI",
         "s": "todo"
       },
       {
-        "t": "Commit",
+        "t": "Pachet NSIS",
+        "s": "todo"
+      },
+      {
+        "t": "Test instalare",
         "s": "todo"
       }
     ]
@@ -29,6 +33,18 @@
     "Test sesiune reala Claude Code"
   ],
   "log": [
+    {
+      "at": "2026-12-05T14:27:41.336Z",
+      "t": "7/7 teste Rust trec"
+    },
+    {
+      "at": "2026-12-05T14:27:41.240Z",
+      "t": "Instalatoare .msi si .exe construite"
+    },
+    {
+      "at": "2026-12-05T14:20:54.793Z",
+      "t": "Început: Instalator Windows"
+    },
     {
       "at": "2026-12-05T14:19:15.879Z",
       "t": "Început: Curatenie + Command Palette"
@@ -334,5 +350,5 @@
       ]
     }
   ],
-  "updatedAt": "2026-12-05T14:19:15.879Z"
+  "updatedAt": "2026-12-05T14:27:41.338Z"
 }
