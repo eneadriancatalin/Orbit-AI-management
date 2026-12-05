@@ -64,6 +64,19 @@ pub fn run() {
                 shell::handle_open(app.handle(), &path);
             }
             process::start_monitor(app.handle().clone());
+            // A click on one of ORBIT's notifications brings the window to the
+            // front; the webview then opens the session the notification is about.
+            {
+                use tauri_plugin_notification::NotificationExt;
+                let handle = app.handle().clone();
+                let _ = app.notification().on_action(move |_| {
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.unminimize();
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

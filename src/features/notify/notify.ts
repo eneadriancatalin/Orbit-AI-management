@@ -1,4 +1,4 @@
-import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { isPermissionGranted, onAction, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import type { Session } from "@/types/domain";
 import { runtime } from "@/services/backend";
 import { useSettings } from "@/store/settings";
@@ -33,12 +33,12 @@ function chime(kind: "waiting" | "finished") {
   }
 }
 
-async function desktop(title: string, body: string) {
+async function desktop(title: string, body: string, sessionId: string) {
   if (!runtime.isDesktop) return;
   try {
     let ok = await isPermissionGranted();
     if (!ok) ok = (await requestPermission()) === "granted";
-    if (ok) sendNotification({ title, body });
+    if (ok) sendNotification({ title, body, extra: { sessionId } });
   } catch {
     /* notifications unavailable */
   }
@@ -74,16 +74,33 @@ export function notifyTransition(prev: Session | undefined, next: Session) {
       : next.status === "error"
         ? tr("{where}: the agent stopped with an error", { where: w })
         : tr("{where}: the agent finished", { where: w });
-    void desktop(title, next.title);
+    void desktop(title, next.title, next.id);
   }
 }
 
-/** When ORBIT comes to the front soon after a notification, show that session. */
+/** A click on a notification opens its session (the backend brings the window to the front).
+ *  As a fallback, ORBIT coming to the front soon after a notification shows that session too. */
 export function installFocusHandler() {
   const onFocus = () => {
     if (pending && Date.now() - pending.at < 2 * 60_000) useUI.getState().openSession(pending.sessionId);
     pending = null;
   };
   window.addEventListener("focus", onFocus);
-  return () => window.removeEventListener("focus", onFocus);
+  let unlisten: (() => void) | undefined;
+  let gone = false;
+  if (runtime.isDesktop) {
+    void onAction((e) => {
+      const id = e.notification?.extra?.sessionId;
+      const sessionId = typeof id === "string" ? id : pending?.sessionId;
+      pending = null;
+      if (sessionId && useWorkspace.getState().sessions.some((s) => s.id === sessionId)) useUI.getState().openSession(sessionId);
+    })
+      .then((l) => (gone ? void l.unregister() : (unlisten = () => void l.unregister())))
+      .catch(() => {});
+  }
+  return () => {
+    gone = true;
+    window.removeEventListener("focus", onFocus);
+    unlisten?.();
+  };
 }
