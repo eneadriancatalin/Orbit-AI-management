@@ -175,18 +175,6 @@ function General() {
           ]}
         />
       </SettingCard>
-      <SettingCard title="Startup" description="What ORBIT shows when it launches.">
-        <Field label="On launch" hint="Restoring brings back the last view and open terminal tabs.">
-          <Select
-            value={values["general.startup"]}
-            onChange={(v) => void save("general.startup", v, false)}
-            options={[
-              { value: "restore", label: "Restore last view" },
-              { value: "dashboard", label: "Open dashboard" },
-            ]}
-          />
-        </Field>
-      </SettingCard>
       <SettingCard
         title="Default project directory"
         description="Where the Add Project folder picker opens."
@@ -608,19 +596,12 @@ function GitSettings() {
 /* -------------------------------------------------------------- Shortcuts */
 
 const SHORTCUTS: [string, string[]][] = [
-  ["Command palette", [modKey, "K"]],
-  ["New session", [modKey, "N"]],
-  ["Toggle sidebar", [modKey, "B"]],
-  ["Toggle inspector", [modKey, "I"]],
-  ["Switch to grid / list", [modKey, "G"]],
-  ["Focus session filter", ["/"]],
-  ["Open settings", [modKey, ","]],
+  ["Switch to project 1…9", [modKey, "1…9"]],
+  ["New agent in the current project", [modKey, "N"]],
+  ["Go to a project / run a command", [modKey, "K"]],
   ["Search in terminal", [modKey, "F"]],
-  ["Go to All Sessions", ["G", "A"]],
-  ["Go to Waiting for Input", ["G", "W"]],
-  ["Go to Settings", ["G", "S"]],
+  ["Settings", [modKey, ","]],
   ["Show shortcuts", ["?"]],
-  ["Clear selection / close", ["Esc"]],
 ];
 
 function Shortcuts() {

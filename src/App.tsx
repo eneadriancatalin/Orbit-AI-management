@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Component, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { Toaster, toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/overlays";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -32,6 +32,35 @@ function useThemeClass() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, [theme]);
+}
+
+/** Keeps one broken screen from blanking the whole window. */
+class ErrorBoundary extends Component<{ children: ReactNode; resetKey: string }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("ORBIT view crashed", error, info.componentStack);
+  }
+  componentDidUpdate(prev: { resetKey: string }) {
+    if (prev.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null });
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="max-w-[480px] rounded-lg bg-bg-100 p-5 shadow-border">
+          <h2 className="text-heading-16">Something went wrong in this view</h2>
+          <p className="mt-1 text-copy-13 text-gray-900">Running agents are not affected. Reload the window to continue.</p>
+          <pre className="selectable mt-3 max-h-32 overflow-auto rounded-md bg-bg-200 p-2 font-mono text-[11px] text-red-900">{this.state.error.message}</pre>
+          <Button className="mt-4" variant="primary" onClick={() => location.reload()}>
+            Reload window
+          </Button>
+        </div>
+      </div>
+    );
+  }
 }
 
 function Welcome() {
@@ -127,7 +156,9 @@ export function App() {
       <div className="flex h-full w-full bg-bg-200 text-gray-1000">
         <Sidebar />
         <main className={route.kind === "settings" ? "min-w-0 flex-1 overflow-auto bg-bg-200" : "flex min-w-0 flex-1 flex-col overflow-hidden bg-bg-100"}>
-          <MainContent />
+          <ErrorBoundary resetKey={JSON.stringify(route)}>
+            <MainContent />
+          </ErrorBoundary>
         </main>
       </div>
       <CommandPalette />
