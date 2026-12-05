@@ -71,6 +71,11 @@ impl LiveSession {
 #[derive(Default)]
 pub struct ProcessManager {
     sessions: Mutex<HashMap<String, Arc<LiveSession>>>,
+    /// Last output seq per session, kept across relaunches so a resumed
+    /// process continues the numbering. Otherwise an attached terminal would
+    /// drop the new run's first bytes as "already seen" (including terminal
+    /// queries like ESC[6n that the agent blocks on).
+    last_seq: Mutex<HashMap<String, u64>>,
 }
 
 pub struct SpawnSpec {
@@ -97,7 +102,11 @@ impl ProcessManager {
     }
 
     fn remove(&self, id: &str) -> Option<Arc<LiveSession>> {
-        self.sessions.lock().unwrap().remove(id)
+        let removed = self.sessions.lock().unwrap().remove(id);
+        if let Some(live) = &removed {
+            self.last_seq.lock().unwrap().insert(id.to_string(), live.seq.load(Ordering::SeqCst));
+        }
+        removed
     }
 
     pub fn spawn(&self, app: &AppHandle, spec: SpawnSpec) -> AppResult<Option<u32>> {
@@ -144,7 +153,7 @@ impl ProcessManager {
             master: Mutex::new(pair.master),
             killer: Mutex::new(child.clone_killer()),
             tail: Mutex::new(String::new()),
-            seq: AtomicU64::new(0),
+            seq: AtomicU64::new(self.last_seq.lock().unwrap().get(&spec.session_id).copied().unwrap_or(0)),
             started: Instant::now(),
             last_output: Mutex::new(None),
             last_input: Mutex::new(None),

@@ -6,7 +6,7 @@ export type SettingsSection = "general" | "agents" | "terminal" | "git" | "short
 
 export type Route =
   | { kind: "sessions"; filter: SessionFilter }
-  | { kind: "project"; projectId: string }
+  | { kind: "project"; projectId: string; /** show the start panel instead of the last tab */ fresh?: boolean }
   | { kind: "agent"; agentId: string }
   | { kind: "session"; sessionId: string }
   | { kind: "activity" }
@@ -40,12 +40,15 @@ interface UIState {
   newSessionDefaults: { projectId?: string; agentId?: string };
   /** Terminal tabs (session ids) open in the session workspace. */
   openTerminals: string[];
+  /** Last terminal tab shown per project. */
+  lastTab: Record<string, string>;
   diffSessionId: string | null;
   confirm: ConfirmRequest | null;
 
   navigate: (r: Route) => void;
   openSession: (id: string) => void;
-  closeTerminal: (id: string) => void;
+  closeTerminal: (id: string, projectId?: string) => void;
+  setLastTab: (projectId: string, sessionId: string) => void;
   setViewMode: (v: ViewMode) => void;
   setSort: (s: SortKey) => void;
   setGroup: (g: GroupKey) => void;
@@ -77,6 +80,7 @@ export const useUI = create<UIState>()(
       newSessionOpen: false,
       newSessionDefaults: {},
       openTerminals: [],
+      lastTab: {},
       diffSessionId: null,
       confirm: null,
 
@@ -85,17 +89,21 @@ export const useUI = create<UIState>()(
         set((s) => ({
           route: { kind: "session", sessionId: id },
           selectedSessionId: id,
-          openTerminals: s.openTerminals.includes(id) ? s.openTerminals : [...s.openTerminals, id].slice(-8),
+          openTerminals: s.openTerminals.includes(id) ? s.openTerminals : [...s.openTerminals, id].slice(-40),
         })),
-      closeTerminal: (id) => {
+      closeTerminal: (id, projectId) => {
         const s = get();
         const remaining = s.openTerminals.filter((x) => x !== id);
         const onIt = s.route.kind === "session" && s.route.sessionId === id;
+        const lastTab = { ...s.lastTab };
+        for (const k of Object.keys(lastTab)) if (lastTab[k] === id) delete lastTab[k];
         set({
           openTerminals: remaining,
-          route: onIt ? (remaining.length ? { kind: "session", sessionId: remaining[remaining.length - 1] } : { kind: "sessions", filter: "all" }) : s.route,
+          lastTab,
+          route: onIt && projectId ? { kind: "project", projectId } : s.route,
         });
       },
+      setLastTab: (projectId, sessionId) => set((s) => (s.lastTab[projectId] === sessionId ? s : { lastTab: { ...s.lastTab, [projectId]: sessionId } })),
       setViewMode: (viewMode) => set({ viewMode }),
       setSort: (sort) => set({ sort }),
       setGroup: (group) => set({ group }),
@@ -135,6 +143,7 @@ export const useUI = create<UIState>()(
         theme: s.theme,
         route: s.route,
         openTerminals: s.openTerminals,
+        lastTab: s.lastTab,
       }),
     },
   ),

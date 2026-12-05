@@ -94,6 +94,7 @@ pub fn run() {
             commands::settings_get,
             commands::settings_set,
             commands::take_pending_open,
+            commands::project_icon,
             commands::shell_integration_get,
             commands::shell_integration_set,
         ])

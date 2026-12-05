@@ -34,6 +34,18 @@
   ],
   "log": [
     {
+      "at": "2026-12-05T14:16:57.706Z",
+      "t": "Resume testat: Claude isi aminteste conversatia"
+    },
+    {
+      "at": "2026-12-05T14:16:57.617Z",
+      "t": "Favicon-ul site-ului ca iconita de proiect"
+    },
+    {
+      "at": "2026-12-05T14:16:57.530Z",
+      "t": "Interfata simplificata: proiecte in stanga, tab-uri cu agenti"
+    },
+    {
       "at": "2026-12-05T14:07:43.379Z",
       "t": "Detectie 'Broken install' (claude.exe placeholder)"
     },
@@ -322,5 +334,5 @@
       ]
     }
   ],
-  "updatedAt": "2026-12-05T14:07:43.379Z"
+  "updatedAt": "2026-12-05T14:16:57.707Z"
 }

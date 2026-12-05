@@ -2,17 +2,17 @@ import { useEffect } from "react";
 import { Toaster, toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/overlays";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { Topbar } from "@/components/layout/Topbar";
 import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
-import { SessionsView } from "@/features/sessions/SessionsView";
-import { Inspector } from "@/components/layout/Inspector";
+import { ProjectView } from "@/features/project/ProjectView";
+import { addProjectFlow } from "@/components/layout/Sidebar";
+import { OrbitMark } from "@/components/brand/Logo";
+import { Button } from "@/components/ui/button";
+import { FolderPlus } from "lucide-react";
 import { SettingsView } from "@/features/settings/SettingsView";
-import { ActivityView } from "@/features/activity/ActivityView";
 import { CommandPalette } from "@/features/command/CommandPalette";
 import { NewSessionDialog } from "@/features/sessions/NewSessionDialog";
 import { useGlobalShortcuts } from "@/lib/useShortcuts";
-import { SessionWorkspace } from "@/features/terminal/SessionWorkspace";
 import { DiffDialog } from "@/features/git/DiffDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { refreshTerminals } from "@/features/terminal/registry";
@@ -34,20 +34,46 @@ function useThemeClass() {
   }, [theme]);
 }
 
+function Welcome() {
+  return (
+    <div className="flex h-full items-center justify-center p-6">
+      <div className="flex max-w-[420px] flex-col items-center gap-4 text-center">
+        <div className="flex size-12 items-center justify-center rounded-xl bg-bg-100 text-gray-1000 shadow-border">
+          <OrbitMark />
+        </div>
+        <div>
+          <h1 className="text-heading-24">Add a project to start</h1>
+          <p className="mt-2 text-copy-14 text-gray-900">
+            Pick a folder you work in. Each project gets its own agent tabs, and you can switch between projects with one click or Ctrl+1…9.
+          </p>
+        </div>
+        <Button variant="primary" size="medium" prefix={<FolderPlus className="size-4" />} onClick={addProjectFlow}>
+          Add project
+        </Button>
+        <p className="text-label-12 text-gray-800">Tip: right-click a folder in Explorer → Open in ORBIT (enable it in Settings).</p>
+      </div>
+    </div>
+  );
+}
+
 function MainContent() {
   const route = useUI((s) => s.route);
-  switch (route.kind) {
-    case "sessions":
-    case "project":
-    case "agent":
-      return <SessionsView />;
-    case "settings":
-      return <SettingsView section={route.section} />;
-    case "activity":
-      return <ActivityView />;
-    case "session":
-      return <SessionWorkspace sessionId={route.sessionId} />;
+  const sessions = useWorkspace((s) => s.sessions);
+  const projects = useWorkspace((s) => s.projects);
+  const loaded = useWorkspace((s) => s.loaded);
+  const lastTab = useUI((s) => s.lastTab);
+  if (!loaded) return null;
+  if (route.kind === "settings") return <SettingsView section={route.section} />;
+  if (route.kind === "project" && projects.some((p) => p.id === route.projectId)) return <ProjectView key={route.projectId} projectId={route.projectId} fresh={route.fresh} />;
+  if (route.kind === "session") {
+    const s = sessions.find((x) => x.id === route.sessionId);
+    if (s) return <ProjectView key={s.projectId} projectId={s.projectId} sessionId={s.id} />;
   }
+  // Anything else lands on the most recently used project, or the welcome screen.
+  if (!projects.length) return <Welcome />;
+  const recent = [...sessions].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))[0];
+  const target = (recent && projects.find((p) => p.id === recent.projectId)) ?? projects.find((p) => lastTab[p.id]) ?? projects[0];
+  return <ProjectView key={target.id} projectId={target.id} />;
 }
 
 /** Show a project ORBIT was asked to open (Explorer "Open in ORBIT"). */
@@ -100,15 +126,9 @@ export function App() {
     <TooltipProvider delayDuration={400} skipDelayDuration={200}>
       <div className="flex h-full w-full bg-bg-200 text-gray-1000">
         <Sidebar />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar />
-          <div className="flex min-h-0 flex-1">
-            <main className={route.kind === "session" ? "flex min-w-0 flex-1 flex-col overflow-hidden bg-bg-100" : "min-w-0 flex-1 overflow-auto bg-bg-200"}>
-              <MainContent />
-            </main>
-            {route.kind !== "session" && <Inspector />}
-          </div>
-        </div>
+        <main className={route.kind === "settings" ? "min-w-0 flex-1 overflow-auto bg-bg-200" : "flex min-w-0 flex-1 flex-col overflow-hidden bg-bg-100"}>
+          <MainContent />
+        </main>
       </div>
       <CommandPalette />
       <NewSessionDialog />

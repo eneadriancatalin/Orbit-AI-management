@@ -741,3 +741,57 @@ pub async fn shell_integration_get() -> AppResult<crate::shell::ShellIntegration
 pub async fn shell_integration_set(enabled: bool) -> AppResult<crate::shell::ShellIntegration> {
     crate::shell::set(enabled)
 }
+
+// ---- Project icon (website favicon) -------------------------------------------
+
+/// Where web projects usually keep their icon, best first. Checked at the
+/// project root and in common app sub-folders (monorepos, `web/`).
+const ICON_DIRS: &[&str] = &["", "web", "frontend", "client", "site", "www", "apps/web", "apps/site"];
+const ICON_FILES: &[&str] = &[
+    "src/app/icon.svg",
+    "src/app/icon.png",
+    "app/icon.svg",
+    "app/icon.png",
+    "public/favicon.svg",
+    "public/icon.svg",
+    "public/icon.png",
+    "public/favicon.png",
+    "public/apple-touch-icon.png",
+    "static/favicon.svg",
+    "static/favicon.png",
+    "src/app/favicon.ico",
+    "app/favicon.ico",
+    "public/favicon.ico",
+    "static/favicon.ico",
+    "src/favicon.ico",
+    "favicon.svg",
+    "favicon.png",
+    "favicon.ico",
+];
+const ICON_MAX_BYTES: u64 = 512 * 1024;
+
+/// The project's favicon as a data URL, or None when it has none. Only reads
+/// a fixed list of well-known paths inside the project folder.
+#[tauri::command]
+pub async fn project_icon(state: State<'_, AppState>, id: String) -> AppResult<Option<String>> {
+    use base64::Engine;
+    let root = { PathBuf::from(db::get_project(&state.db.lock().unwrap(), &id)?.path) };
+    for dir in ICON_DIRS {
+        for file in ICON_FILES {
+            let p = if dir.is_empty() { root.join(file) } else { root.join(dir).join(file) };
+            let Ok(meta) = std::fs::metadata(&p) else { continue };
+            if !meta.is_file() || meta.len() == 0 || meta.len() > ICON_MAX_BYTES {
+                continue;
+            }
+            let mime = match p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+                Some("svg") => "image/svg+xml",
+                Some("png") => "image/png",
+                Some("ico") => "image/x-icon",
+                _ => continue,
+            };
+            let Ok(bytes) = std::fs::read(&p) else { continue };
+            return Ok(Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))));
+        }
+    }
+    Ok(None)
+}

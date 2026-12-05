@@ -54,6 +54,10 @@ export const api = {
   addProject: (path: string) => call<Project>("project_add", { path }),
   updateProject: (id: string, patch: { name?: string; pinned?: boolean }) => call<Project>("project_update", { id, ...patch }),
   removeProject: (id: string) => call<void>("project_remove", { id }),
+  async projectIcon(id: string): Promise<string | null> {
+    if (!runtime.isDesktop) return null;
+    return call("project_icon", { id });
+  },
   projectBranches: (id: string) => call<string[]>("project_branches", { id }),
   openFolder: (target: { projectId?: string; sessionId?: string }) => call<void>("open_folder", target),
 
