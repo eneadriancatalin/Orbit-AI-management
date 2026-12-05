@@ -8,6 +8,7 @@ export type Route =
   | { kind: "sessions"; filter: SessionFilter }
   | { kind: "project"; projectId: string }
   | { kind: "agent"; agentId: string }
+  | { kind: "session"; sessionId: string }
   | { kind: "activity" }
   | { kind: "settings"; section: SettingsSection };
 
@@ -15,6 +16,14 @@ export type ViewMode = "grid" | "list";
 export type SortKey = "activity" | "started" | "status" | "title";
 export type GroupKey = "none" | "project" | "agent" | "status";
 export type Theme = "dark" | "light" | "system";
+
+export interface ConfirmRequest {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  danger?: boolean;
+  resolve: (ok: boolean) => void;
+}
 
 interface UIState {
   route: Route;
@@ -29,8 +38,14 @@ interface UIState {
   paletteOpen: boolean;
   newSessionOpen: boolean;
   newSessionDefaults: { projectId?: string; agentId?: string };
+  /** Terminal tabs (session ids) open in the session workspace. */
+  openTerminals: string[];
+  diffSessionId: string | null;
+  confirm: ConfirmRequest | null;
 
   navigate: (r: Route) => void;
+  openSession: (id: string) => void;
+  closeTerminal: (id: string) => void;
   setViewMode: (v: ViewMode) => void;
   setSort: (s: SortKey) => void;
   setGroup: (g: GroupKey) => void;
@@ -42,11 +57,13 @@ interface UIState {
   setPaletteOpen: (o: boolean) => void;
   openNewSession: (defaults?: { projectId?: string; agentId?: string }) => void;
   closeNewSession: () => void;
+  openDiff: (sessionId: string | null) => void;
+  ask: (req: Omit<ConfirmRequest, "resolve">) => Promise<boolean>;
 }
 
 export const useUI = create<UIState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       route: { kind: "sessions", filter: "all" },
       viewMode: "grid",
       sort: "activity",
@@ -59,8 +76,26 @@ export const useUI = create<UIState>()(
       paletteOpen: false,
       newSessionOpen: false,
       newSessionDefaults: {},
+      openTerminals: [],
+      diffSessionId: null,
+      confirm: null,
 
       navigate: (route) => set({ route }),
+      openSession: (id) =>
+        set((s) => ({
+          route: { kind: "session", sessionId: id },
+          selectedSessionId: id,
+          openTerminals: s.openTerminals.includes(id) ? s.openTerminals : [...s.openTerminals, id].slice(-8),
+        })),
+      closeTerminal: (id) => {
+        const s = get();
+        const remaining = s.openTerminals.filter((x) => x !== id);
+        const onIt = s.route.kind === "session" && s.route.sessionId === id;
+        set({
+          openTerminals: remaining,
+          route: onIt ? (remaining.length ? { kind: "session", sessionId: remaining[remaining.length - 1] } : { kind: "sessions", filter: "all" }) : s.route,
+        });
+      },
       setViewMode: (viewMode) => set({ viewMode }),
       setSort: (sort) => set({ sort }),
       setGroup: (group) => set({ group }),
@@ -73,10 +108,24 @@ export const useUI = create<UIState>()(
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
       openNewSession: (defaults = {}) => set({ newSessionOpen: true, newSessionDefaults: defaults }),
       closeNewSession: () => set({ newSessionOpen: false }),
+      openDiff: (diffSessionId) => set({ diffSessionId }),
+      ask: (req) =>
+        new Promise<boolean>((resolve) => {
+          set({
+            confirm: {
+              ...req,
+              resolve: (ok) => {
+                set({ confirm: null });
+                resolve(ok);
+              },
+            },
+          });
+        }),
     }),
     {
       name: "orbit.ui",
-      // Only durable preferences; transient state (dialogs, query) is not persisted.
+      // Durable preferences + the last place the user was (restored on launch
+      // when Settings → Startup is "Restore last view").
       partialize: (s) => ({
         viewMode: s.viewMode,
         sort: s.sort,
@@ -84,6 +133,8 @@ export const useUI = create<UIState>()(
         inspectorOpen: s.inspectorOpen,
         sidebarCollapsed: s.sidebarCollapsed,
         theme: s.theme,
+        route: s.route,
+        openTerminals: s.openTerminals,
       }),
     },
   ),

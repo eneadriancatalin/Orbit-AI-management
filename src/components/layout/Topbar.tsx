@@ -19,11 +19,12 @@ const FILTER_TITLES = {
 const SETTINGS_TITLES = { general: "General", agents: "Agents", terminal: "Terminal", git: "Git", shortcuts: "Keyboard Shortcuts" } as const;
 
 export function useRouteTitle(route: Route): { section: string; title: string } {
-  const { projects, agents } = useWorkspace();
+  const { projects, agents, sessions } = useWorkspace();
   switch (route.kind) {
     case "sessions": return { section: "Workspace", title: FILTER_TITLES[route.filter] };
     case "project": return { section: "Projects", title: projects.find((p) => p.id === route.projectId)?.name ?? "Project" };
     case "agent": return { section: "Agents", title: agents.find((a) => a.id === route.agentId)?.name ?? "Agent" };
+    case "session": return { section: "Terminal", title: sessions.find((x) => x.id === route.sessionId)?.title ?? "Session" };
     case "activity": return { section: "Workspace", title: "Activity" };
     case "settings": return { section: "Settings", title: SETTINGS_TITLES[route.section] };
   }
@@ -51,7 +52,7 @@ export function Topbar() {
         <ChevronRight className="size-3.5 text-gray-600" />
         <span className="truncate font-medium text-gray-1000">{title}</span>
         {source === "preview" && (
-          <Tooltip content="Sample data — real sessions arrive with the Phase 2–4 backend">
+          <Tooltip content="Browser preview: sample data, no backend. Run the desktop app for real sessions.">
             <span className="ml-1">
               <Badge tone="blue">Preview data</Badge>
             </span>

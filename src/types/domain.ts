@@ -1,14 +1,30 @@
 /**
- * ORBIT domain model.
- * Shapes intentionally mirror the SQLite schema (Project, Agent, Session,
- * SessionEvent, Worktree) so the Rust backend can serialize straight into them.
+ * ORBIT domain model — mirrors the DTOs serialized by the Rust backend
+ * (src-tauri/src/models.rs).
  */
 
 export type AgentProvider = "claude-code" | "codex" | "gemini" | "opencode" | "custom";
 
-export type SessionStatus = "running" | "waiting" | "error" | "completed" | "idle";
+export type SessionStatus = "running" | "waiting" | "error" | "completed" | "stopped" | "idle";
 
 export type AgentInstallState = "installed" | "missing" | "unknown";
+
+export interface AgentCapabilities {
+  headless: boolean;
+  structuredOutput: boolean;
+  /** Can resume this exact conversation by id. */
+  resume: boolean;
+  /** Can continue the most recent conversation in a directory. */
+  continueLast: boolean;
+  interactive: boolean;
+  modelSelection: boolean;
+}
+
+export interface AgentConfiguration {
+  customPath?: string | null;
+  extraArgs: string[];
+  defaultModel?: string | null;
+}
 
 export interface Agent {
   id: string;
@@ -17,36 +33,30 @@ export interface Agent {
   executablePath: string | null;
   version: string | null;
   installState: AgentInstallState;
-  /** Capabilities differ per CLI — never assume parity. */
   capabilities: AgentCapabilities;
-}
-
-export interface AgentCapabilities {
-  /** Supports a non-interactive / headless run mode. */
-  headless: boolean;
-  /** Emits machine-readable structured output (e.g. JSON / stream-json). */
-  structuredOutput: boolean;
-  /** Has a supported mechanism to resume a prior conversation. */
-  resume: boolean;
-  /** Can be driven interactively through a PTY. */
-  interactive: boolean;
+  installHint: string;
+  docsUrl: string;
+  configuration: AgentConfiguration;
+  builtin: boolean;
+  detectionError: string | null;
 }
 
 export interface GitStatusSummary {
+  isRepo: boolean;
   branch: string | null;
   ahead: number;
   behind: number;
   modified: number;
   untracked: number;
-  isRepo: boolean;
 }
 
 export interface Project {
   id: string;
   name: string;
   path: string;
+  pinned: boolean;
+  exists: boolean;
   git: GitStatusSummary;
-  pinned?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -58,24 +68,35 @@ export interface ChangedFile {
   deletions: number;
 }
 
+export interface FileDiff {
+  path: string;
+  diff: string;
+  binary: boolean;
+  truncated: boolean;
+}
+
 export interface Session {
   id: string;
   projectId: string;
   agentId: string;
   title: string;
-  currentTask: string | null;
   status: SessionStatus;
   workingDirectory: string;
   processId: number | null;
   gitBranch: string | null;
+  baseBranch: string | null;
   worktreePath: string | null;
   model: string | null;
-  /** 0..1 fraction of context window used, when the agent reports it. */
-  contextUsage: number | null;
+  initialPrompt: string | null;
+  agentSessionId: string | null;
+  exitCode: number | null;
   startedAt: string;
   endedAt: string | null;
   lastActivityAt: string;
-  changedFiles: ChangedFile[];
+  /** ORBIT currently owns a live PTY for this session. */
+  attached: boolean;
+  /** The agent can resume this exact conversation. */
+  resumable: boolean;
 }
 
 export type SessionEventType =
@@ -95,3 +116,38 @@ export interface SessionEvent {
   content: string;
   timestamp: string;
 }
+
+export interface Worktree {
+  id: string;
+  projectId: string;
+  sessionId: string | null;
+  path: string;
+  branch: string;
+  createdAt: string;
+  exists: boolean;
+  dirty: boolean;
+}
+
+export interface AppInfo {
+  version: string;
+  os: string;
+  arch: string;
+  debug: boolean;
+  dataDir: string;
+  gitAvailable: boolean;
+}
+
+export interface StartSessionInput {
+  projectId: string;
+  agentId: string;
+  title: string;
+  prompt?: string;
+  model?: string;
+  useWorktree: boolean;
+  branch?: string;
+  baseBranch?: string;
+  cols: number;
+  rows: number;
+}
+
+export type Settings = Record<string, unknown>;

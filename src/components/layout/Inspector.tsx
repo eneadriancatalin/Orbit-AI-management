@@ -1,19 +1,17 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Copy, FileDiff, GitBranch, MessageSquare, MousePointerClick, Square, Terminal, X, FolderTree } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Copy, FileDiff, GitBranch, MousePointerClick, Square, Terminal, X, FolderTree, RefreshCw, Play } from "lucide-react";
 import { toast } from "sonner";
 import { useUI } from "@/store/ui";
-import { useWorkspace } from "@/store/workspace";
+import { isLive, useWorkspace } from "@/store/workspace";
 import { useNow } from "@/lib/useNow";
 import { clockTime, duration, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { api } from "@/services/backend";
 import { AgentIcon } from "@/components/brand/AgentIcon";
 import { StatusBadge } from "@/components/ui/status";
-import { Button, IconButton } from "@/components/ui/button";
+import { Button, IconButton, Spinner } from "@/components/ui/button";
 import { Badge, EmptyState, Segmented } from "@/components/ui/primitives";
 import { Tooltip } from "@/components/ui/overlays";
-import { ContextUsage } from "@/features/sessions/SessionCard";
-import { loadTranscript } from "@/services/backend";
-import { ansiToReact } from "@/lib/ansi";
 import type { ChangedFile, SessionEventType } from "@/types/domain";
 
 function Row({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
@@ -42,10 +40,10 @@ const FILE_STATUS: Record<ChangedFile["status"], { label: string; cls: string }>
   A: { label: "A", cls: "text-green-900" },
   D: { label: "D", cls: "text-red-900" },
   R: { label: "R", cls: "text-blue-900" },
-  "?": { label: "U", cls: "text-gray-900" },
+  "?": { label: "U", cls: "text-green-900" },
 };
 
-const EVENT_DOT: Record<SessionEventType, string> = {
+export const EVENT_DOT: Record<SessionEventType, string> = {
   "session.started": "bg-green-700",
   "session.completed": "bg-gray-1000",
   "session.waiting": "bg-amber-700",
@@ -56,32 +54,29 @@ const EVENT_DOT: Record<SessionEventType, string> = {
   "git.worktree_created": "bg-teal-700",
 };
 
-function TerminalPreview({ sessionId }: { sessionId: string }) {
-  const [lines, setLines] = useState<string[] | null>(null);
-  useEffect(() => {
-    let alive = true;
-    setLines(null);
-    void loadTranscript(sessionId).then((l) => alive && setLines(l));
-    return () => {
-      alive = false;
-    };
+function useChanges(sessionId: string | undefined, refreshKey: string) {
+  const [files, setFiles] = useState<ChangedFile[] | null>(null);
+  const load = useCallback(async () => {
+    if (!sessionId) return;
+    try {
+      setFiles(await api.changes(sessionId));
+    } catch {
+      setFiles([]);
+    }
   }, [sessionId]);
-  if (lines === null) return <div className="h-24 animate-pulse rounded-md bg-gray-a100" />;
-  if (lines.length === 0) return <div className="rounded-md bg-bg-200 p-3 text-label-12 text-gray-800 shadow-border">No output captured.</div>;
-  return (
-    <div className="selectable max-h-52 overflow-auto rounded-md bg-black p-3 font-mono text-[11.5px] leading-[18px] text-[#ededed] shadow-border">
-      {lines.map((l, i) => (
-        <div key={i} className="whitespace-pre-wrap">{ansiToReact(l) || " "}</div>
-      ))}
-    </div>
-  );
+  useEffect(() => {
+    setFiles(null);
+    void load();
+  }, [load, refreshKey]);
+  return { files, reload: load };
 }
 
 export function Inspector() {
   const open = useUI((s) => s.inspectorOpen);
   const toggle = useUI((s) => s.toggleInspector);
   const selectedId = useUI((s) => s.selectedSessionId);
-  const { sessions, agents, projects, events } = useWorkspace();
+  const { openSession, openDiff, ask } = useUI();
+  const { sessions, agents, projects, events, stopSession, resumeSession } = useWorkspace();
   const now = useNow(1000);
   const [tab, setTab] = useState<"overview" | "changes" | "history">("overview");
 
@@ -92,11 +87,15 @@ export function Inspector() {
     () => events.filter((e) => e.sessionId === selectedId).sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
     [events, selectedId],
   );
+  // Refetch changes whenever a files.modified event lands for this session.
+  const fileEvents = history.filter((e) => e.type === "files.modified").length;
+  const { files, reload } = useChanges(session?.id, `${session?.id}:${fileEvents}:${session?.status}`);
 
   if (!open) return null;
-
-  const pending = (what: string) => toast(`${what} arrives in Phase 4`, { description: "Requires the backend process manager." });
-  const live = session && (session.status === "running" || session.status === "waiting");
+  const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
+  const live = session ? isLive(session) : false;
+  const adds = (files ?? []).reduce((n, f) => n + f.additions, 0);
+  const dels = (files ?? []).reduce((n, f) => n + f.deletions, 0);
 
   return (
     <aside className="flex h-full w-[340px] shrink-0 animate-fade-in flex-col border-l border-gray-a400 bg-bg-100 xl:w-[380px]">
@@ -112,17 +111,16 @@ export function Inspector() {
           className="flex-1"
           icon={<MousePointerClick className="size-5" />}
           title="No session selected"
-          description="Select a session to inspect its agent, process, Git changes and history."
+          description="Select a session to inspect its agent, process, Git changes and history. Double-click opens its terminal."
         />
       ) : (
         <>
-          {/* Header */}
           <div className="flex flex-col gap-3 border-b border-gray-a400 p-4">
             <div className="flex items-start gap-3">
               {agent && <AgentIcon provider={agent.provider} size={32} />}
               <div className="min-w-0 flex-1">
                 <div className="text-heading-16 leading-5">{session.title}</div>
-                <div className="mt-1 font-mono text-[11px] text-gray-800">{session.id}</div>
+                <div className="mt-1 truncate font-mono text-[11px] text-gray-800">{session.id}</div>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -131,40 +129,56 @@ export function Inspector() {
                 {duration(session.startedAt, session.endedAt, now)} · active {relativeTime(session.lastActivityAt, now)}
               </span>
             </div>
-            {session.currentTask && (
-              <p
-                className={cn(
-                  "selectable rounded-md px-3 py-2 text-copy-13",
-                  session.status === "waiting"
-                    ? "bg-amber-100 text-amber-900 shadow-[0_0_0_1px_var(--ds-amber-400)]"
-                    : session.status === "error"
-                      ? "bg-red-100 text-red-900 shadow-[0_0_0_1px_var(--ds-red-400)]"
-                      : "bg-bg-200 text-gray-1000 shadow-border",
-                )}
-              >
-                {session.currentTask}
+            {session.status === "waiting" && (
+              <p className="rounded-md bg-amber-100 px-3 py-2 text-copy-13 text-amber-900 shadow-[0_0_0_1px_var(--ds-amber-400)]">
+                The agent has gone quiet — it is most likely waiting for your input. Open the terminal to respond.
+              </p>
+            )}
+            {session.status === "error" && (
+              <p className="rounded-md bg-red-100 px-3 py-2 text-copy-13 text-red-900 shadow-[0_0_0_1px_var(--ds-red-400)]">
+                The process exited with code {session.exitCode ?? "unknown"}. Check the terminal output for details.
               </p>
             )}
             <div className="flex gap-2">
-              <Button size="small" variant="secondary" prefix={<Terminal className="size-4" />} className="flex-1" onClick={() => pending("The live terminal")}>
-                Terminal
+              <Button size="small" variant="primary" prefix={<Terminal className="size-4" />} className="flex-1" onClick={() => openSession(session.id)}>
+                Open terminal
               </Button>
-              <Button size="small" variant="secondary" prefix={<MessageSquare className="size-4" />} className="flex-1" disabled={!live} onClick={() => pending("Sending input")}>
-                Reply
-              </Button>
-              <Tooltip content="Stop session">
-                <IconButton variant="secondary" disabled={!live} onClick={() => pending("Stopping sessions")} aria-label="Stop session">
-                  <Square className="size-3.5 text-red-900" />
-                </IconButton>
-              </Tooltip>
+              {live ? (
+                <Tooltip content="Stop session">
+                  <IconButton
+                    variant="secondary"
+                    onClick={async () => {
+                      if (await ask({ title: "Stop this session?", description: "ORBIT sends Ctrl+C, then ends the agent's process tree. Files are not touched.", confirmLabel: "Stop session", danger: true }))
+                        void stopSession(session.id).catch(err);
+                    }}
+                    aria-label="Stop session"
+                  >
+                    <Square className="size-3.5 text-red-900" />
+                  </IconButton>
+                </Tooltip>
+              ) : (
+                <Tooltip content={session.resumable ? "Resume this conversation" : "Relaunch agent here"}>
+                  <IconButton
+                    variant="secondary"
+                    onClick={() =>
+                      void resumeSession(session.id, session.resumable ? "resume" : "new")
+                        .then(() => openSession(session.id))
+                        .catch(err)
+                    }
+                    aria-label="Relaunch"
+                  >
+                    <Play className="size-3.5" />
+                  </IconButton>
+                </Tooltip>
+              )}
             </div>
             <Segmented
               value={tab}
               onChange={setTab}
               options={[
                 { value: "overview", label: "Overview" },
-                { value: "changes", label: <>Changes <span className="tabular text-gray-800">{session.changedFiles.length}</span></> },
-                { value: "history", label: "History" },
+                { value: "changes", label: <>Changes <span className="tabular text-gray-800">{files?.length ?? "…"}</span></> },
+                { value: "history", label: <>History <span className="tabular text-gray-800">{history.length}</span></> },
               ]}
             />
           </div>
@@ -173,37 +187,35 @@ export function Inspector() {
             {tab === "overview" && (
               <>
                 <Block title="Session">
-                  <Row label="Project">{project?.name}</Row>
+                  <Row label="Project">{project?.name ?? "—"}</Row>
                   <Row label="Directory" mono>{session.workingDirectory}</Row>
+                  {session.initialPrompt && <Row label="Prompt">{session.initialPrompt}</Row>}
                   <Row label="Started">{new Date(session.startedAt).toLocaleString()}</Row>
                   {session.endedAt && <Row label="Ended">{new Date(session.endedAt).toLocaleString()}</Row>}
                 </Block>
                 <Block title="Agent">
-                  <Row label="Agent">{agent?.name} {agent?.version && <span className="font-mono text-[11px] text-gray-800">v{agent.version}</span>}</Row>
-                  <Row label="Model" mono>{session.model ?? <span className="text-gray-700">Not reported</span>}</Row>
-                  <Row label="Context"><ContextUsage value={session.contextUsage} /></Row>
-                  <Row label="Resume">
-                    {agent?.capabilities.resume ? <Badge tone="green">Supported</Badge> : <Badge>Not supported</Badge>}
+                  <Row label="Agent">
+                    {agent?.name ?? session.agentId} {agent?.version && <span className="font-mono text-[11px] text-gray-800">v{agent.version}</span>}
                   </Row>
+                  <Row label="Model" mono>{session.model ?? <span className="font-sans text-gray-700">Agent default</span>}</Row>
+                  <Row label="Resume">
+                    {session.resumable ? (
+                      <Badge tone="green">Exact conversation</Badge>
+                    ) : agent?.capabilities.continueLast ? (
+                      <Badge tone="amber">Continue latest in folder</Badge>
+                    ) : (
+                      <Badge>Not supported</Badge>
+                    )}
+                  </Row>
+                  {session.agentSessionId && <Row label="Conv. id" mono>{session.agentSessionId}</Row>}
                 </Block>
                 <Block title="Process">
-                  <Row label="State">{live ? "Attached" : "Not running"}</Row>
+                  <Row label="State">{live ? "Attached to ORBIT" : "Not running"}</Row>
                   <Row label="PID" mono>{session.processId ?? "—"}</Row>
-                </Block>
-                <Block title="Git">
-                  <Row label="Branch" mono>
-                    {session.gitBranch ? (
-                      <span className="inline-flex items-center gap-1"><GitBranch className="size-3 text-gray-700" />{session.gitBranch}</span>
-                    ) : "—"}
-                  </Row>
-                  <Row label="Worktree" mono>
-                    {session.worktreePath ? (
-                      <span className="inline-flex items-start gap-1"><FolderTree className="mt-0.5 size-3 shrink-0 text-gray-700" />{session.worktreePath}</span>
-                    ) : <span className="font-sans text-gray-800">Shared checkout</span>}
-                  </Row>
+                  {session.exitCode !== null && <Row label="Exit code" mono>{session.exitCode}</Row>}
                 </Block>
                 <Block
-                  title="Output"
+                  title="Git"
                   action={
                     <button
                       onClick={() => {
@@ -217,24 +229,43 @@ export function Inspector() {
                     </button>
                   }
                 >
-                  <TerminalPreview sessionId={session.id} />
+                  <Row label="Branch" mono>
+                    {session.gitBranch ? (
+                      <span className="inline-flex items-center gap-1"><GitBranch className="size-3 text-gray-700" />{session.gitBranch}</span>
+                    ) : "—"}
+                  </Row>
+                  {session.baseBranch && <Row label="Based on" mono>{session.baseBranch}</Row>}
+                  <Row label="Worktree" mono>
+                    {session.worktreePath ? (
+                      <span className="inline-flex items-start gap-1"><FolderTree className="mt-0.5 size-3 shrink-0 text-gray-700" />{session.worktreePath}</span>
+                    ) : <span className="font-sans text-gray-800">Shared checkout</span>}
+                  </Row>
+                  <Row label="Changes">
+                    {files === null ? <Spinner /> : (
+                      <span className="font-mono text-[12px]">
+                        {files.length} files <span className="text-green-900">+{adds}</span> <span className="text-red-900">−{dels}</span>
+                      </span>
+                    )}
+                  </Row>
                 </Block>
               </>
             )}
 
             {tab === "changes" && (
-              <Block title={`${session.changedFiles.length} changed files`}>
-                {session.changedFiles.length === 0 ? (
-                  <div className="py-6 text-center text-label-13 text-gray-800">No file changes in this session.</div>
+              <Block
+                title={files ? `${files.length} changed files` : "Changed files"}
+                action={<button onClick={() => void reload()} className="text-gray-800 hover:text-gray-1000" aria-label="Refresh"><RefreshCw className="size-3.5" /></button>}
+              >
+                {files === null ? (
+                  <div className="flex justify-center py-6"><Spinner /></div>
+                ) : files.length === 0 ? (
+                  <div className="py-6 text-center text-label-13 text-gray-800">No changes in this session's working tree.</div>
                 ) : (
                   <ul className="-mx-2 flex flex-col">
-                    {session.changedFiles.map((f) => (
+                    {files.map((f) => (
                       <li key={f.path}>
-                        <button
-                          onClick={() => pending("The diff viewer")}
-                          className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-gray-a100"
-                        >
-                          <span className={cn("w-3 font-mono text-[11px] font-semibold", FILE_STATUS[f.status].cls)}>{FILE_STATUS[f.status].label}</span>
+                        <button onClick={() => openDiff(session.id)} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-gray-a100">
+                          <span className={cn("w-3 font-mono text-[11px] font-semibold", FILE_STATUS[f.status]?.cls)}>{FILE_STATUS[f.status]?.label}</span>
                           <span className="min-w-0 flex-1 truncate font-mono text-[12px]" title={f.path}>{f.path}</span>
                           <span className="tabular font-mono text-[11px] text-green-900">+{f.additions}</span>
                           <span className="tabular font-mono text-[11px] text-red-900">−{f.deletions}</span>
@@ -243,7 +274,7 @@ export function Inspector() {
                     ))}
                   </ul>
                 )}
-                <Button size="small" variant="secondary" className="mt-3 w-full" prefix={<FileDiff className="size-4" />} onClick={() => pending("The diff viewer")}>
+                <Button size="small" variant="secondary" className="mt-3 w-full" prefix={<FileDiff className="size-4" />} onClick={() => openDiff(session.id)}>
                   Review diff
                 </Button>
               </Block>
@@ -257,7 +288,7 @@ export function Inspector() {
                   <ol className="relative ml-1 flex flex-col gap-3 border-l border-gray-a400 py-1 pl-4">
                     {history.map((e) => (
                       <li key={e.id} className="relative">
-                        <span className={cn("absolute -left-[21px] top-1.5 size-2 rounded-full ring-4 ring-bg-100", EVENT_DOT[e.type])} />
+                        <span className={cn("absolute -left-[21px] top-1.5 size-2 rounded-full ring-4 ring-bg-100", EVENT_DOT[e.type] ?? "bg-gray-600")} />
                         <div className="text-label-13">{e.content}</div>
                         <div className="mt-0.5 font-mono text-[11px] text-gray-800">
                           {clockTime(e.timestamp)} · {e.type}

@@ -1,0 +1,732 @@
+//! Tauri commands — the complete surface the webview can call.
+//!
+//! The frontend can only refer to registered projects, detected/configured
+//! agents and ORBIT-owned sessions by id. It can never supply a program or a
+//! command line; executables come from detection or from a validated,
+//! user-approved custom agent path.
+
+use crate::agents::{self, LaunchMode, LaunchOptions};
+use crate::db;
+use crate::error::{AppError, AppResult};
+use crate::git;
+use crate::models::*;
+use crate::process::{self, SpawnSpec};
+use crate::procutil;
+use crate::state::AppState;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Emitter, State};
+
+/* ------------------------------ bootstrap ------------------------------ */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    version: &'static str,
+    os: &'static str,
+    arch: &'static str,
+    debug: bool,
+    data_dir: String,
+    git_available: bool,
+}
+
+#[tauri::command]
+pub fn app_info(state: State<AppState>) -> AppInfo {
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        debug: cfg!(debug_assertions),
+        data_dir: state.data_dir.to_string_lossy().into(),
+        git_available: git::available(),
+    }
+}
+
+/* ------------------------------ projects ------------------------------ */
+
+fn project_dto(row: ProjectRow) -> ProjectDto {
+    let p = Path::new(&row.path);
+    let exists = p.is_dir();
+    let git = if exists { git::summary(p) } else { GitSummary::default() };
+    ProjectDto { row, git, exists }
+}
+
+#[tauri::command]
+pub async fn projects_list(state: State<'_, AppState>) -> AppResult<Vec<ProjectDto>> {
+    let rows = { db::list_projects(&state.db.lock().unwrap())? };
+    Ok(rows.into_iter().map(project_dto).collect())
+}
+
+#[tauri::command]
+pub async fn project_add(state: State<'_, AppState>, path: String) -> AppResult<ProjectDto> {
+    let p = PathBuf::from(path.trim());
+    if !p.is_absolute() || !p.is_dir() {
+        return Err(AppError::Invalid("Choose an existing folder.".into()));
+    }
+    let canonical = dunce_canonical(&p);
+    let name = canonical.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| canonical.to_string_lossy().into());
+    let row = { db::insert_project(&state.db.lock().unwrap(), &name, &canonical.to_string_lossy())? };
+    Ok(project_dto(row))
+}
+
+/// Canonicalize without the `\\?\` prefix Windows adds.
+fn dunce_canonical(p: &Path) -> PathBuf {
+    let c = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let s = c.to_string_lossy();
+    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        if !stripped.starts_with("UNC") {
+            return PathBuf::from(stripped);
+        }
+    }
+    c
+}
+
+#[tauri::command]
+pub async fn project_update(state: State<'_, AppState>, id: String, name: Option<String>, pinned: Option<bool>) -> AppResult<ProjectDto> {
+    if let Some(n) = &name {
+        if n.trim().is_empty() {
+            return Err(AppError::Invalid("Name cannot be empty.".into()));
+        }
+    }
+    let row = { db::update_project(&state.db.lock().unwrap(), &id, name.as_deref().map(str::trim), pinned)? };
+    Ok(project_dto(row))
+}
+
+/// Unregister a project. Files on disk are never touched. Refuses while it
+/// has running sessions.
+#[tauri::command]
+pub async fn project_remove(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let db = state.db.lock().unwrap();
+    let live = db::list_sessions(&db)?.into_iter().any(|s| s.project_id == id && state.pm.is_live(&s.id));
+    if live {
+        return Err(AppError::Invalid("Stop this project's running sessions first.".into()));
+    }
+    db::delete_project(&db, &id)
+}
+
+#[tauri::command]
+pub async fn project_branches(state: State<'_, AppState>, id: String) -> AppResult<Vec<String>> {
+    let p = { db::get_project(&state.db.lock().unwrap(), &id)? };
+    git::branches(Path::new(&p.path))
+}
+
+/// Open a folder ORBIT knows about (project or session directory).
+#[tauri::command]
+pub async fn open_folder(state: State<'_, AppState>, project_id: Option<String>, session_id: Option<String>) -> AppResult<()> {
+    let path = {
+        let db = state.db.lock().unwrap();
+        if let Some(s) = session_id {
+            db::get_session(&db, &s)?.working_directory
+        } else if let Some(p) = project_id {
+            db::get_project(&db, &p)?.path
+        } else {
+            return Err(AppError::Invalid("Nothing to open.".into()));
+        }
+    };
+    procutil::open_folder(Path::new(&path)).map_err(AppError::from)
+}
+
+/* ------------------------------ agents ------------------------------ */
+
+fn detect_all(state: &AppState) -> AppResult<Vec<AgentDto>> {
+    let configs = { db::list_agent_configs(&state.db.lock().unwrap())? };
+    let cfg_for = |id: &str| configs.iter().find(|c| c.id == id).cloned();
+
+    // Built-ins detect in parallel: each probe starts a process.
+    let handles: Vec<_> = agents::builtin_adapters()
+        .into_iter()
+        .map(|a| {
+            let cfg = cfg_for(a.id()).map(|c| agents::parse_configuration(&c.configuration)).unwrap_or_default();
+            std::thread::spawn(move || {
+                let mut detection_error = None;
+                let path = match &cfg.custom_path {
+                    Some(p) if !p.trim().is_empty() => match agents::validate_executable(p) {
+                        Ok(p) => Some(p),
+                        Err(e) => {
+                            detection_error = Some(e.to_string());
+                            None
+                        }
+                    },
+                    _ => agents::locate(a.binaries()),
+                };
+                let mut version = None;
+                if let Some(p) = &path {
+                    match agents::probe_version(&agents::resolve_launch(p), a.version_args()) {
+                        Ok(v) => version = Some(v),
+                        Err(e) => detection_error = Some(format!("Found, but `--version` failed: {e}")),
+                    }
+                }
+                AgentDto {
+                    id: a.id().into(),
+                    provider: a.provider().into(),
+                    name: a.name().into(),
+                    install_state: if path.is_some() { "installed".into() } else { "missing".into() },
+                    executable_path: path.map(|p| p.to_string_lossy().into()),
+                    version,
+                    capabilities: a.capabilities(),
+                    install_hint: a.install_hint().into(),
+                    docs_url: a.docs_url().into(),
+                    configuration: cfg,
+                    builtin: true,
+                    detection_error,
+                }
+            })
+        })
+        .collect();
+    let mut out: Vec<AgentDto> = handles.into_iter().filter_map(|h| h.join().ok()).collect();
+
+    for c in configs.iter().filter(|c| c.provider == "custom") {
+        let cfg = agents::parse_configuration(&c.configuration);
+        let valid = c.executable_path.as_deref().map(agents::validate_executable);
+        out.push(AgentDto {
+            id: c.id.clone(),
+            provider: "custom".into(),
+            name: c.name.clone(),
+            executable_path: c.executable_path.clone(),
+            version: c.version.clone(),
+            install_state: if matches!(valid, Some(Ok(_))) { "installed".into() } else { "missing".into() },
+            capabilities: agents::custom_capabilities(),
+            install_hint: "Set an absolute path to the agent executable.".into(),
+            docs_url: String::new(),
+            configuration: cfg,
+            builtin: false,
+            detection_error: match valid {
+                Some(Err(e)) => Some(e.to_string()),
+                _ => None,
+            },
+        });
+    }
+
+    // Persist what was detected (path + version) for the record.
+    {
+        let db = state.db.lock().unwrap();
+        for a in out.iter().filter(|a| a.builtin) {
+            let existing = cfg_for(&a.id);
+            let _ = db::upsert_agent_config(&db, &AgentConfigRow {
+                id: a.id.clone(),
+                provider: a.provider.clone(),
+                name: a.name.clone(),
+                executable_path: a.executable_path.clone(),
+                version: a.version.clone(),
+                configuration: existing.map(|e| e.configuration).unwrap_or_else(|| "{}".into()),
+            });
+        }
+    }
+    *state.agents.lock().unwrap() = out.clone();
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn agents_list(state: State<'_, AppState>, refresh: bool) -> AppResult<Vec<AgentDto>> {
+    let cached = state.agents.lock().unwrap().clone();
+    if !refresh && !cached.is_empty() {
+        return Ok(cached);
+    }
+    detect_all(&state)
+}
+
+#[tauri::command]
+pub async fn agent_configure(state: State<'_, AppState>, id: String, configuration: AgentConfiguration) -> AppResult<Vec<AgentDto>> {
+    if let Some(p) = configuration.custom_path.as_deref().filter(|p| !p.trim().is_empty()) {
+        agents::validate_executable(p)?;
+    }
+    if let Some(m) = configuration.default_model.as_deref().filter(|m| !m.is_empty()) {
+        if !agents::is_safe_token(m) {
+            return Err(AppError::Invalid("Model names may only contain letters, digits and . _ : / - @ + =".into()));
+        }
+    }
+    for a in &configuration.extra_args {
+        if !agents::is_safe_token(a) {
+            return Err(AppError::Invalid(format!("Argument not allowed: {a}")));
+        }
+    }
+    {
+        let db = state.db.lock().unwrap();
+        let mut row = db::get_agent_config(&db, &id)?.ok_or_else(|| AppError::NotFound(format!("agent {id}")))?;
+        row.configuration = serde_json::to_string(&configuration).unwrap_or_else(|_| "{}".into());
+        if row.provider == "custom" {
+            row.executable_path = configuration.custom_path.clone();
+        }
+        db::upsert_agent_config(&db, &row)?;
+    }
+    detect_all(&state)
+}
+
+#[tauri::command]
+pub async fn agent_add_custom(state: State<'_, AppState>, name: String, path: String, extra_args: Vec<String>) -> AppResult<Vec<AgentDto>> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 60 {
+        return Err(AppError::Invalid("Give the agent a name (max 60 characters).".into()));
+    }
+    let exe = agents::validate_executable(&path)?;
+    for a in &extra_args {
+        if !agents::is_safe_token(a) {
+            return Err(AppError::Invalid(format!("Argument not allowed: {a}")));
+        }
+    }
+    let cfg = AgentConfiguration { custom_path: Some(exe.to_string_lossy().into()), extra_args, default_model: None };
+    {
+        let db = state.db.lock().unwrap();
+        db::upsert_agent_config(&db, &AgentConfigRow {
+            id: format!("custom-{}", &db::new_id()[..8]),
+            provider: "custom".into(),
+            name: name.into(),
+            executable_path: Some(exe.to_string_lossy().into()),
+            version: None,
+            configuration: serde_json::to_string(&cfg).unwrap_or_else(|_| "{}".into()),
+        })?;
+    }
+    detect_all(&state)
+}
+
+#[tauri::command]
+pub async fn agent_remove_custom(state: State<'_, AppState>, id: String) -> AppResult<Vec<AgentDto>> {
+    if !id.starts_with("custom-") {
+        return Err(AppError::Invalid("Built-in agents can't be removed.".into()));
+    }
+    {
+        db::delete_agent_config(&state.db.lock().unwrap(), &id)?;
+    }
+    detect_all(&state)
+}
+
+/* ------------------------------ sessions ------------------------------ */
+
+#[tauri::command]
+pub async fn sessions_list(state: State<'_, AppState>) -> AppResult<Vec<SessionDto>> {
+    let rows = { db::list_sessions(&state.db.lock().unwrap())? };
+    Ok(rows.into_iter().map(|r| state.session_dto(r)).collect())
+}
+
+#[tauri::command]
+pub async fn events_list(state: State<'_, AppState>, limit: Option<i64>) -> AppResult<Vec<EventRow>> {
+    db::list_events(&state.db.lock().unwrap(), limit.unwrap_or(500).clamp(1, 5000))
+}
+
+fn slugify(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let t = out.trim_end_matches('-').chars().take(40).collect::<String>();
+    if t.is_empty() { "session".into() } else { t }
+}
+
+fn worktree_root(state: &AppState) -> PathBuf {
+    let db = state.db.lock().unwrap();
+    db::get_setting(&db, "git.worktreeDir")
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(PathBuf::from))
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join(".orbit").join("worktrees"))
+}
+
+/// Resolve the agent to a concrete launch target from detection (never from the UI).
+fn agent_target(state: &AppState, agent_id: &str) -> AppResult<(AgentDto, agents::LaunchTarget)> {
+    let mut list = state.agents.lock().unwrap().clone();
+    if list.is_empty() {
+        list = detect_all(state)?;
+    }
+    let agent = list.into_iter().find(|a| a.id == agent_id).ok_or_else(|| AppError::NotFound(format!("agent {agent_id}")))?;
+    let path = agent
+        .executable_path
+        .clone()
+        .filter(|_| agent.install_state == "installed")
+        .ok_or_else(|| AppError::Invalid(format!("{} is not installed. {}", agent.name, agent.install_hint)))?;
+    let exe = agents::validate_executable(&path)?;
+    Ok((agent, agents::resolve_launch(&exe)))
+}
+
+struct Launch {
+    program: PathBuf,
+    args: Vec<String>,
+    pending_prompt: Option<String>,
+}
+
+fn build_launch(agent: &AgentDto, target: &agents::LaunchTarget, mode: LaunchMode, prompt: Option<String>, model: Option<String>, agent_session_id: Option<String>) -> Launch {
+    let mut args = target.prefix_args.clone();
+    let (built_args, prompt_in_args) = match agents::adapter_for(&agent.id) {
+        Some(adapter) => {
+            let b = adapter.build_args(&LaunchOptions {
+                mode,
+                prompt: prompt.clone(),
+                model: model.or_else(|| agent.configuration.default_model.clone()),
+                agent_session_id,
+                allow_text_args: !target.via_shell,
+            });
+            (b.args, b.prompt_in_args)
+        }
+        None => (vec![], false),
+    };
+    args.extend(agent.configuration.extra_args.iter().filter(|a| agents::is_safe_token(a)).cloned());
+    args.extend(built_args);
+    Launch { program: target.program.clone(), args, pending_prompt: if prompt_in_args { None } else { prompt } }
+}
+
+#[tauri::command]
+pub async fn session_start(app: AppHandle, state: State<'_, AppState>, input: StartSessionInput) -> AppResult<SessionDto> {
+    let title = input.title.trim();
+    let title = if title.is_empty() {
+        input.prompt.as_deref().map(|p| p.lines().next().unwrap_or("").chars().take(60).collect::<String>()).filter(|s| !s.is_empty()).unwrap_or_else(|| "New session".into())
+    } else {
+        title.chars().take(100).collect()
+    };
+    if let Some(m) = input.model.as_deref().filter(|m| !m.is_empty()) {
+        if !agents::is_safe_token(m) {
+            return Err(AppError::Invalid("Invalid model name.".into()));
+        }
+    }
+    let project = { db::get_project(&state.db.lock().unwrap(), &input.project_id)? };
+    let project_path = PathBuf::from(&project.path);
+    process::validate_cwd(&project_path)?;
+    let (agent, target) = agent_target(&state, &input.agent_id)?;
+
+    let session_id = db::new_id();
+    let is_repo = git::is_repo(&project_path);
+    let mut cwd = project_path.clone();
+    let mut branch = if is_repo { git::current_branch(&project_path) } else { None };
+    let mut worktree_path: Option<String> = None;
+    let mut base_branch: Option<String> = None;
+    let mut deferred_events: Vec<(&str, String)> = Vec::new();
+
+    if input.use_worktree {
+        if !is_repo {
+            return Err(AppError::Invalid("Worktrees need a Git repository.".into()));
+        }
+        let new_branch = input.branch.clone().filter(|b| !b.trim().is_empty()).unwrap_or_else(|| format!("orbit/{}", slugify(&title)));
+        if !git::valid_branch_name(&project_path, &new_branch) {
+            return Err(AppError::Invalid(format!("“{new_branch}” is not a valid branch name.")));
+        }
+        let existing = git::branches(&project_path)?;
+        let base = input.base_branch.clone().filter(|b| !b.is_empty()).or_else(|| git::current_branch(&project_path));
+        if let Some(b) = &base {
+            if !existing.contains(b) {
+                return Err(AppError::Invalid(format!("Base branch “{b}” does not exist.")));
+            }
+        }
+        let create = !existing.contains(&new_branch);
+        let dir = worktree_root(&state).join(format!("{}-{}-{}", slugify(&project.name), slugify(&title), &session_id[..6]));
+        git::worktree_add(&project_path, &dir, &new_branch, base.as_deref(), create)?;
+        {
+            db::insert_worktree(&state.db.lock().unwrap(), &project.id, Some(&session_id), &dir.to_string_lossy(), &new_branch)?;
+        }
+        cwd = dir.clone();
+        branch = Some(new_branch.clone());
+        worktree_path = Some(dir.to_string_lossy().into());
+        base_branch = base;
+        if create {
+            deferred_events.push(("git.branch_created", format!("Branch {new_branch} created")));
+        }
+        deferred_events.push(("git.worktree_created", format!("Worktree created on {new_branch}")));
+    }
+
+    let assigns = agents::adapter_for(&agent.id).map(|a| a.assigns_session_id()).unwrap_or(false);
+    let agent_session_id = if assigns { Some(db::new_id()) } else { None };
+    let launch = build_launch(&agent, &target, LaunchMode::New, input.prompt.clone().filter(|p| !p.trim().is_empty()), input.model.clone().filter(|m| !m.is_empty()), agent_session_id.clone());
+
+    let ts = db::now();
+    let row = SessionRow {
+        id: session_id.clone(),
+        project_id: project.id.clone(),
+        agent_id: agent.id.clone(),
+        title,
+        status: "running".into(),
+        working_directory: cwd.to_string_lossy().into(),
+        process_id: None,
+        git_branch: branch,
+        base_branch,
+        worktree_path,
+        model: input.model.clone().filter(|m| !m.is_empty()).or(agent.configuration.default_model.clone()),
+        initial_prompt: input.prompt.clone().filter(|p| !p.trim().is_empty()),
+        agent_session_id,
+        exit_code: None,
+        started_at: ts.clone(),
+        ended_at: None,
+        last_activity_at: ts,
+    };
+    {
+        db::insert_session(&state.db.lock().unwrap(), &row)?;
+    }
+    for (t, c) in &deferred_events {
+        process::emit_event(&app, &session_id, t, c);
+    }
+
+    let spawned = state.pm.spawn(&app, SpawnSpec {
+        session_id: session_id.clone(),
+        program: launch.program,
+        args: launch.args,
+        cwd,
+        cols: input.cols,
+        rows: input.rows,
+        pending_prompt: launch.pending_prompt,
+    });
+    match spawned {
+        Ok(pid) => {
+            {
+                db::set_session_process(&state.db.lock().unwrap(), &session_id, pid, "running")?;
+            }
+            process::emit_event(&app, &session_id, "session.started", &format!("{} started", agent.name));
+        }
+        Err(e) => {
+            {
+                db::finish_session(&state.db.lock().unwrap(), &session_id, "error", None)?;
+            }
+            process::emit_event(&app, &session_id, "session.error", &e.to_string());
+            process::emit_session(&app, &session_id);
+            return Err(e);
+        }
+    }
+    let row = { db::get_session(&state.db.lock().unwrap(), &session_id)? };
+    let dto = state.session_dto(row);
+    let _ = app.emit("session-updated", dto.clone());
+    Ok(dto)
+}
+
+/// Relaunch a finished session in its directory. `mode`: "resume" (exact
+/// conversation, when supported), "continue" (agent's continue-last), "new".
+#[tauri::command]
+pub async fn session_resume(app: AppHandle, state: State<'_, AppState>, id: String, mode: String, cols: u16, rows: u16) -> AppResult<SessionDto> {
+    if state.pm.is_live(&id) {
+        return Err(AppError::Invalid("Session is already running.".into()));
+    }
+    let row = { db::get_session(&state.db.lock().unwrap(), &id)? };
+    let cwd = PathBuf::from(&row.working_directory);
+    process::validate_cwd(&cwd)?;
+    let (agent, target) = agent_target(&state, &row.agent_id)?;
+    let caps = agents::adapter_for(&agent.id).map(|a| a.capabilities());
+    let launch_mode = match mode.as_str() {
+        "resume" => {
+            let sid = row.agent_session_id.clone().ok_or_else(|| AppError::Invalid("This session has no resumable conversation id.".into()))?;
+            if !caps.as_ref().map(|c| c.resume).unwrap_or(false) {
+                return Err(AppError::Invalid(format!("{} does not support resuming a specific conversation.", agent.name)));
+            }
+            LaunchMode::Resume(sid)
+        }
+        "continue" => {
+            if !caps.as_ref().map(|c| c.continue_last).unwrap_or(false) {
+                return Err(AppError::Invalid(format!("{} has no continue-last mode.", agent.name)));
+            }
+            LaunchMode::ContinueLast
+        }
+        _ => LaunchMode::New,
+    };
+    let label = match &launch_mode {
+        LaunchMode::Resume(_) => "Conversation resumed",
+        LaunchMode::ContinueLast => "Continued most recent conversation in this directory",
+        LaunchMode::New => "Agent restarted with a fresh conversation",
+    };
+    let new_sid = if matches!(launch_mode, LaunchMode::New) && agents::adapter_for(&agent.id).map(|a| a.assigns_session_id()).unwrap_or(false) {
+        Some(db::new_id())
+    } else {
+        None
+    };
+    let launch = build_launch(&agent, &target, launch_mode, None, row.model.clone(), new_sid.clone());
+    if let Some(sid) = &new_sid {
+        state.db.lock().unwrap().execute("UPDATE session SET agent_session_id = ?2 WHERE id = ?1", rusqlite::params![id, sid])?;
+    }
+    let pid = state.pm.spawn(&app, SpawnSpec { session_id: id.clone(), program: launch.program, args: launch.args, cwd, cols, rows, pending_prompt: None })?;
+    {
+        db::set_session_process(&state.db.lock().unwrap(), &id, pid, "running")?;
+    }
+    process::emit_event(&app, &id, "session.started", label);
+    let row = { db::get_session(&state.db.lock().unwrap(), &id)? };
+    let dto = state.session_dto(row);
+    let _ = app.emit("session-updated", dto.clone());
+    Ok(dto)
+}
+
+#[tauri::command]
+pub async fn session_write(state: State<'_, AppState>, id: String, data: String) -> AppResult<()> {
+    let s = state.pm.get(&id).ok_or_else(|| AppError::Process("Session is not running.".into()))?;
+    s.write(data.as_bytes())
+}
+
+/// Send a chat message to an agent (typed + Enter).
+#[tauri::command]
+pub async fn session_send_message(state: State<'_, AppState>, id: String, text: String) -> AppResult<()> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    let s = state.pm.get(&id).ok_or_else(|| AppError::Process("Session is not running.".into()))?;
+    process::type_text(&s, &text)
+}
+
+#[tauri::command]
+pub async fn session_resize(state: State<'_, AppState>, id: String, cols: u16, rows: u16) -> AppResult<()> {
+    state.pm.resize(&id, cols, rows)
+}
+
+#[tauri::command]
+pub async fn session_stop(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.pm.stop(&id)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputSnapshot {
+    data: String,
+    seq: u64,
+    live: bool,
+}
+
+#[tauri::command]
+pub async fn session_output(state: State<'_, AppState>, id: String) -> AppResult<OutputSnapshot> {
+    if let Some((data, seq)) = state.pm.snapshot(&id) {
+        return Ok(OutputSnapshot { data, seq, live: true });
+    }
+    let data = db::output_tail(&state.db.lock().unwrap(), &id, 512 * 1024)?;
+    Ok(OutputSnapshot { data, seq: 0, live: false })
+}
+
+#[tauri::command]
+pub async fn session_rename(app: AppHandle, state: State<'_, AppState>, id: String, title: String) -> AppResult<()> {
+    let t = title.trim();
+    if t.is_empty() {
+        return Err(AppError::Invalid("Title cannot be empty.".into()));
+    }
+    {
+        db::rename_session(&state.db.lock().unwrap(), &id, t)?;
+    }
+    process::emit_session(&app, &id);
+    Ok(())
+}
+
+/// Delete a finished session's history. Its worktree (if any) is left on disk
+/// unless removed separately with explicit confirmation.
+#[tauri::command]
+pub async fn session_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    if state.pm.is_live(&id) {
+        return Err(AppError::Invalid("Stop the session before deleting it.".into()));
+    }
+    db::delete_session(&state.db.lock().unwrap(), &id)
+}
+
+#[tauri::command]
+pub async fn session_changes(state: State<'_, AppState>, id: String) -> AppResult<Vec<ChangedFile>> {
+    let row = { db::get_session(&state.db.lock().unwrap(), &id)? };
+    let dir = PathBuf::from(&row.working_directory);
+    if !dir.is_dir() || !git::is_repo(&dir) {
+        return Ok(vec![]);
+    }
+    git::changed_files(&dir, row.base_branch.as_deref().filter(|_| row.worktree_path.is_some()))
+}
+
+#[tauri::command]
+pub async fn session_file_diff(state: State<'_, AppState>, id: String, path: String) -> AppResult<FileDiff> {
+    let row = { db::get_session(&state.db.lock().unwrap(), &id)? };
+    let dir = PathBuf::from(&row.working_directory);
+    git::file_diff(&dir, &path, row.base_branch.as_deref().filter(|_| row.worktree_path.is_some()))
+}
+
+/* ------------------------------ worktrees ------------------------------ */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeDto {
+    #[serde(flatten)]
+    row: WorktreeRow,
+    exists: bool,
+    dirty: bool,
+}
+
+#[tauri::command]
+pub async fn worktrees_list(state: State<'_, AppState>) -> AppResult<Vec<WorktreeDto>> {
+    let rows = { db::list_worktrees(&state.db.lock().unwrap())? };
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let p = Path::new(&row.path);
+            let exists = p.is_dir();
+            WorktreeDto { dirty: exists && git::is_dirty(p), exists, row }
+        })
+        .collect())
+}
+
+/// Remove an ORBIT-created worktree. Never deletes the branch. Refuses dirty
+/// trees unless `force` (the UI asks for explicit confirmation first).
+#[tauri::command]
+pub async fn worktree_remove(app: AppHandle, state: State<'_, AppState>, path: String, force: bool) -> AppResult<()> {
+    let wt = {
+        db::list_worktrees(&state.db.lock().unwrap())?.into_iter().find(|w| w.path == path).ok_or_else(|| AppError::NotFound("worktree".into()))?
+    };
+    if let Some(sid) = &wt.session_id {
+        if state.pm.is_live(sid) {
+            return Err(AppError::Invalid("Stop the session using this worktree first.".into()));
+        }
+    }
+    let project = { db::get_project(&state.db.lock().unwrap(), &wt.project_id)? };
+    git::worktree_remove(Path::new(&project.path), Path::new(&wt.path), force)?;
+    {
+        let db = state.db.lock().unwrap();
+        db::delete_worktree_by_path(&db, &wt.path)?;
+        if let Some(sid) = &wt.session_id {
+            let _ = db::clear_session_worktree(&db, sid);
+        }
+    }
+    if let Some(sid) = &wt.session_id {
+        process::emit_event(&app, sid, "session.stopped", &format!("Worktree removed ({}); branch {} kept", wt.path, wt.branch));
+        process::emit_session(&app, sid);
+    }
+    Ok(())
+}
+
+/* ------------------------------ settings ------------------------------ */
+
+const ALLOWED_SETTINGS: &[&str] = &[
+    "general.theme",
+    "general.startup",
+    "general.defaultProjectDir",
+    "terminal.fontFamily",
+    "terminal.fontSize",
+    "terminal.cursorStyle",
+    "terminal.cursorBlink",
+    "terminal.scrollback",
+    "git.worktreeDir",
+    "git.branchPrefix",
+    "git.cleanup",
+    "ui.lastRoute",
+];
+
+#[tauri::command]
+pub async fn settings_get(state: State<'_, AppState>) -> AppResult<serde_json::Map<String, serde_json::Value>> {
+    db::get_settings(&state.db.lock().unwrap())
+}
+
+#[tauri::command]
+pub async fn settings_set(state: State<'_, AppState>, key: String, value: serde_json::Value) -> AppResult<()> {
+    if !ALLOWED_SETTINGS.contains(&key.as_str()) {
+        return Err(AppError::Invalid(format!("Unknown setting {key}")));
+    }
+    if key == "git.worktreeDir" || key == "general.defaultProjectDir" {
+        if let Some(s) = value.as_str() {
+            if !s.is_empty() && !Path::new(s).is_absolute() {
+                return Err(AppError::Invalid("Use an absolute path.".into()));
+            }
+        }
+    }
+    db::set_setting(&state.db.lock().unwrap(), &key, &value)
+}
+
+// ---- Explorer integration ----------------------------------------------------
+
+/// A folder ORBIT was launched with (`--open`), not yet shown by the UI.
+#[tauri::command]
+pub async fn take_pending_open(state: State<'_, AppState>) -> AppResult<Option<crate::shell::OpenRequest>> {
+    Ok(state.pending_open.lock().unwrap().take())
+}
+
+#[tauri::command]
+pub async fn shell_integration_get() -> AppResult<crate::shell::ShellIntegration> {
+    Ok(crate::shell::status())
+}
+
+/// Add/remove "Open in ORBIT" in Explorer's folder context menu (per-user).
+#[tauri::command]
+pub async fn shell_integration_set(enabled: bool) -> AppResult<crate::shell::ShellIntegration> {
+    crate::shell::set(enabled)
+}

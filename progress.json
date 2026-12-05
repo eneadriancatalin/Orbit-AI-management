@@ -1,0 +1,314 @@
+{
+  "startedAt": "2026-12-05T13:13:00.000Z",
+  "now": {
+    "task": "Test sesiune reala Claude Code",
+    "detail": "Pornesc Claude Code din ORBIT in proiectul real si verific terminalul, statusul si modificarile Git.",
+    "since": "2026-12-05T14:01:25.894Z",
+    "steps": [
+      {
+        "t": "Pornire sesiune",
+        "s": "active"
+      },
+      {
+        "t": "Terminal live",
+        "s": "todo"
+      },
+      {
+        "t": "Status running/waiting",
+        "s": "todo"
+      },
+      {
+        "t": "Diff Git",
+        "s": "todo"
+      },
+      {
+        "t": "Stop + Resume",
+        "s": "todo"
+      }
+    ]
+  },
+  "next": [
+    "Conectare ecrane (App, Sidebar, Settings, Palette)",
+    "Click dreapta pe folder -> Open in ORBIT",
+    "Test sesiune reala Claude Code"
+  ],
+  "log": [
+    {
+      "at": "2026-12-05T14:01:25.894Z",
+      "t": "Început: Test sesiune reala Claude Code"
+    },
+    {
+      "at": "2026-12-05T14:01:25.829Z",
+      "t": "✓ Setari persistente"
+    },
+    {
+      "at": "2026-12-05T14:01:25.770Z",
+      "t": "✓ Detectie Git (branch, modificari)"
+    },
+    {
+      "at": "2026-12-05T14:01:25.709Z",
+      "t": "Settings, Sidebar, Palette conectate la backend"
+    },
+    {
+      "at": "2026-12-05T14:01:25.644Z",
+      "t": "Click dreapta pe folder -> Open in ORBIT (testat)"
+    },
+    {
+      "at": "2026-12-05T13:50:49.877Z",
+      "t": "✓ Detectie instalare, versiune, capabilitati"
+    },
+    {
+      "at": "2026-12-05T13:50:49.809Z",
+      "t": "✓ Codex, Gemini CLI, OpenCode"
+    },
+    {
+      "at": "2026-12-05T13:50:49.745Z",
+      "t": "✓ Claude Code (session-id + resume)"
+    },
+    {
+      "at": "2026-12-05T13:50:49.682Z",
+      "t": "✓ Detectie Git (branch, modificari)"
+    },
+    {
+      "at": "2026-12-05T13:50:49.620Z",
+      "t": "✓ Modele si erori backend"
+    },
+    {
+      "at": "2026-12-05T13:50:49.550Z",
+      "t": "Diff viewer + confirmari"
+    },
+    {
+      "at": "2026-12-05T13:50:49.502Z",
+      "t": "Terminal xterm.js + workspace sesiune"
+    },
+    {
+      "at": "2026-12-05T13:50:49.434Z",
+      "t": "Tipuri + servicii + store-uri"
+    },
+    {
+      "at": "2026-12-05T13:50:49.337Z",
+      "t": "Început: Conectez interfata la backend-ul real"
+    },
+    {
+      "at": "2026-12-05T13:47:03.566Z",
+      "t": "Început: Testez backend-ul real prin aplicatie"
+    },
+    {
+      "at": "2026-12-05T13:47:03.495Z",
+      "t": "Teste unitare Rust"
+    },
+    {
+      "at": "2026-12-05T13:46:45.637Z",
+      "t": "Backend Rust compilat din prima (30s), ORBIT repornit cu noul backend"
+    },
+    {
+      "at": "2026-12-05T13:46:45.579Z",
+      "t": "✓ Process manager (PTY / ConPTY)"
+    },
+    {
+      "at": "2026-12-05T13:46:45.524Z",
+      "t": "Compilare + reparare erori"
+    },
+    {
+      "at": "2026-12-05T13:47:00.000Z",
+      "t": "Scris commands.rs: 28 de comenzi validate (fara executie shell generica)"
+    },
+    {
+      "at": "2026-12-05T13:45:00.000Z",
+      "t": "Scris process.rs: PTY ConPTY, oprire sigura Ctrl+C apoi kill arbore procese"
+    },
+    {
+      "at": "2026-12-05T13:43:00.000Z",
+      "t": "Scris git.rs: diff, fisiere modificate, worktree add/remove cu protectie"
+    },
+    {
+      "at": "2026-12-05T13:41:00.000Z",
+      "t": "Cercetare oficiala flag-uri CLI: Codex, Gemini, OpenCode"
+    },
+    {
+      "at": "2026-12-05T13:40:00.000Z",
+      "t": "Scris agents.rs: rezolvare shim npm -> executabil real (fara cmd.exe)"
+    },
+    {
+      "at": "2026-12-05T13:37:00.000Z",
+      "t": "Scris db.rs: 7 tabele, migrari versionate, retentie 4 MB/sesiune"
+    },
+    {
+      "at": "2026-12-05T13:33:00.000Z",
+      "t": "Commit + push Etapa 1 pe GitHub (24190c8)"
+    }
+  ],
+  "phases": [
+    {
+      "name": "Etapa 1 - Design system si shell",
+      "startedAt": "2026-12-05T13:13:00.000Z",
+      "finishedAt": "2026-12-05T13:32:00.000Z",
+      "tasks": [
+        {
+          "t": "Tauri 2 + React + Vite + Tailwind",
+          "s": "done",
+          "m": 5
+        },
+        {
+          "t": "Tokeni Geist (culori, tipografie, umbre)",
+          "s": "done",
+          "m": 5
+        },
+        {
+          "t": "Sidebar, top bar, inspector",
+          "s": "done",
+          "m": 10
+        },
+        {
+          "t": "Carduri si lista de sesiuni",
+          "s": "done",
+          "m": 10
+        },
+        {
+          "t": "Settings, Activity, Command palette",
+          "s": "done",
+          "m": 10
+        },
+        {
+          "t": "Teme dark/light, verificare vizuala",
+          "s": "done",
+          "m": 5
+        }
+      ]
+    },
+    {
+      "name": "Etapa 2 - Baza de date si proiecte",
+      "startedAt": "2026-12-05T13:35:00.000Z",
+      "tasks": [
+        {
+          "t": "SQLite + migrari + retentie output",
+          "s": "done",
+          "m": 8
+        },
+        {
+          "t": "Modele si erori backend",
+          "s": "done",
+          "m": 3
+        },
+        {
+          "t": "Inregistrare proiecte (folder picker)",
+          "s": "active",
+          "m": 8
+        },
+        {
+          "t": "Detectie Git (branch, modificari)",
+          "s": "done",
+          "m": 5
+        },
+        {
+          "t": "Setari persistente",
+          "s": "done",
+          "m": 6
+        }
+      ]
+    },
+    {
+      "name": "Etapa 3 - Integrare agenti",
+      "startedAt": "2026-12-05T13:39:00.000Z",
+      "tasks": [
+        {
+          "t": "Arhitectura AgentAdapter",
+          "s": "done",
+          "m": 5
+        },
+        {
+          "t": "Claude Code (session-id + resume)",
+          "s": "done",
+          "m": 5
+        },
+        {
+          "t": "Codex, Gemini CLI, OpenCode",
+          "s": "done",
+          "m": 5
+        },
+        {
+          "t": "Detectie instalare, versiune, capabilitati",
+          "s": "done",
+          "m": 6
+        },
+        {
+          "t": "Agenti custom validati",
+          "s": "todo",
+          "m": 6
+        }
+      ]
+    },
+    {
+      "name": "Etapa 4 - Procese si terminal",
+      "startedAt": "2026-12-05T13:44:00.000Z",
+      "tasks": [
+        {
+          "t": "Process manager (PTY / ConPTY)",
+          "s": "done",
+          "m": 8
+        },
+        {
+          "t": "Terminal xterm.js live, tab-uri, cautare",
+          "s": "todo",
+          "m": 15
+        },
+        {
+          "t": "Input interactiv, oprire sigura",
+          "s": "todo",
+          "m": 6
+        },
+        {
+          "t": "Persistenta sesiuni + recuperare la restart",
+          "s": "todo",
+          "m": 6
+        }
+      ]
+    },
+    {
+      "name": "Etapa 5 - Functii avansate",
+      "tasks": [
+        {
+          "t": "Git worktrees (creare / stergere sigura)",
+          "s": "todo",
+          "m": 8
+        },
+        {
+          "t": "Diff viewer",
+          "s": "todo",
+          "m": 10
+        },
+        {
+          "t": "Activity feed in timp real",
+          "s": "todo",
+          "m": 5
+        },
+        {
+          "t": "Cautare, istoric, scurtaturi",
+          "s": "todo",
+          "m": 6
+        }
+      ]
+    },
+    {
+      "name": "Etapa 6 - Finisare si livrare",
+      "tasks": [
+        {
+          "t": "Rafinare UI, cazuri limita",
+          "s": "todo",
+          "m": 10
+        },
+        {
+          "t": "Review de securitate",
+          "s": "todo",
+          "m": 8
+        },
+        {
+          "t": "Build installer Windows (.msi / .exe)",
+          "s": "todo",
+          "m": 12
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-12-05T14:01:25.894Z"
+}

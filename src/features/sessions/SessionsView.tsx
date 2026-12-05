@@ -1,5 +1,8 @@
 import { useMemo, type ReactNode } from "react";
-import { ArrowUpDown, LayoutGrid, List, Plus, Rows3, Search, SearchX, Inbox, X } from "lucide-react";
+import { ArrowUpDown, LayoutGrid, List, Plus, Rows3, Search, SearchX, Inbox, X, FolderPlus, FolderOpen } from "lucide-react";
+import { toast } from "sonner";
+import { useSettings } from "@/store/settings";
+import { api } from "@/services/backend";
 import type { Session, SessionStatus } from "@/types/domain";
 import { useUI, type GroupKey, type Route, type SortKey } from "@/store/ui";
 import { countByStatus, indexById, useWorkspace } from "@/store/workspace";
@@ -12,7 +15,7 @@ import { STATUS, StatusDot } from "@/components/ui/status";
 import { LIST_GRID, LIST_HEADER, SessionCard, SessionRow } from "./SessionCard";
 import { AgentIcon } from "@/components/brand/AgentIcon";
 
-const STATUS_ORDER: SessionStatus[] = ["waiting", "error", "running", "idle", "completed"];
+const STATUS_ORDER: SessionStatus[] = ["waiting", "error", "running", "idle", "stopped", "completed"];
 
 function routeFilter(route: Route) {
   return (s: Session): boolean => {
@@ -22,7 +25,7 @@ function routeFilter(route: Route) {
           case "all": return true;
           case "active": return s.status === "running" || s.status === "waiting";
           case "waiting": return s.status === "waiting";
-          case "completed": return s.status === "completed";
+          case "completed": return s.status === "completed" || s.status === "stopped";
           case "failed": return s.status === "error";
         }
         return true;
@@ -86,7 +89,7 @@ function Overview({ sessions }: { sessions: Session[] }) {
     <div className="grid grid-cols-4 divide-x divide-gray-a400 overflow-hidden rounded-lg bg-bg-100 shadow-border">
       <Metric label="Running" value={c.running} status="running" hint="agents working" onClick={() => navigate({ kind: "sessions", filter: "active" })} />
       <Metric label="Needs input" value={c.waiting} status="waiting" hint={c.waiting ? "awaiting you" : "all clear"} onClick={() => navigate({ kind: "sessions", filter: "waiting" })} />
-      <Metric label="Completed" value={c.completed} status="completed" hint="finished" onClick={() => navigate({ kind: "sessions", filter: "completed" })} />
+      <Metric label="Finished" value={c.completed + c.stopped} status="completed" hint="completed or stopped" onClick={() => navigate({ kind: "sessions", filter: "completed" })} />
       <Metric label="Errors" value={c.error} status="error" hint={c.error ? "need review" : "none"} onClick={() => navigate({ kind: "sessions", filter: "failed" })} />
     </div>
   );
@@ -182,7 +185,7 @@ export function SessionsView() {
     const q = query.trim().toLowerCase();
     const filtered = q
       ? scoped.filter((s) =>
-          [s.title, s.currentTask, s.gitBranch, projectById[s.projectId]?.name, agentById[s.agentId]?.name, s.model]
+          [s.title, s.initialPrompt, s.gitBranch, projectById[s.projectId]?.name, agentById[s.agentId]?.name, s.model]
             .filter(Boolean)
             .some((f) => f!.toLowerCase().includes(q)),
         )
@@ -250,6 +253,27 @@ export function SessionsView() {
               description={<>Nothing matches “{query}”. Try a branch, model, project or agent name.</>}
               action={<Button onClick={() => setQuery("")}>Clear filter</Button>}
             />
+          ) : projects.length === 0 ? (
+            <EmptyState
+              icon={<FolderPlus className="size-5" />}
+              title="Add your first project"
+              description="Pick a folder you work in. ORBIT detects Git automatically and runs agents inside it. You can also right-click a folder in Explorer → Open in ORBIT (enable it in Settings → General)."
+              action={
+                <Button
+                  variant="primary"
+                  prefix={<FolderPlus className="size-4" />}
+                  onClick={() =>
+                    void useWorkspace
+                      .getState()
+                      .addProject(useSettings.getState().values["general.defaultProjectDir"] || undefined)
+                      .then((p) => p && useUI.getState().navigate({ kind: "project", projectId: p.id }))
+                      .catch((e) => toast.error(e instanceof Error ? e.message : String(e)))
+                  }
+                >
+                  Add project
+                </Button>
+              }
+            />
           ) : (
             <EmptyState
               icon={<Inbox className="size-5" />}
@@ -291,7 +315,7 @@ export function SessionsView() {
                   <div>
                     <div className={`grid h-9 ${LIST_GRID} items-center gap-4 border-b border-gray-a400 bg-bg-200 px-4 text-label-12 text-gray-900`}>
                       {LIST_HEADER.map((h, i) => (
-                        <span key={h} className={cn(i === LIST_HEADER.length - 1 && "text-right", h === "Context" && "hidden @4xl:block")}>{h}</span>
+                        <span key={h} className={cn(i === LIST_HEADER.length - 1 && "text-right", h === "Model" && "hidden @4xl:block")}>{h}</span>
                       ))}
                     </div>
                     {g.items.map((s) => (
@@ -331,19 +355,31 @@ function ProjectHeader({ projectId }: { projectId: string }) {
         {g.isRepo ? <FolderGit2 className="size-5" /> : <Folder className="size-5" />}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-heading-16">{project.name}</div>
-        <div className="selectable truncate font-mono text-[12px] text-gray-900">{project.path}</div>
-      </div>
-      {g.isRepo ? (
-        <div className="flex items-center gap-4 font-mono text-[12px] text-gray-900">
-          <span className="flex items-center gap-1"><GitBranch className="size-3.5 text-gray-700" />{g.branch}</span>
-          <span className="flex items-center gap-0.5" title="ahead / behind"><ArrowUp className="size-3" />{g.ahead}<ArrowDown className="ml-1 size-3" />{g.behind}</span>
-          <span className={g.modified + g.untracked ? "text-amber-900" : ""}>{g.modified} modified · {g.untracked} untracked</span>
+        <div className="truncate text-heading-16">{project.name}</div>
+        <div className="selectable truncate font-mono text-[12px] text-gray-900" title={project.path}>{project.path}</div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[12px] text-gray-900">
+          {!project.exists ? (
+            <span className="text-red-900">Folder not found on disk</span>
+          ) : g.isRepo ? (
+            <>
+              <span className="flex items-center gap-1"><GitBranch className="size-3.5 text-gray-700" />{g.branch ?? "detached"}</span>
+              <span className="flex items-center gap-0.5" title="ahead / behind"><ArrowUp className="size-3" />{g.ahead}<ArrowDown className="ml-1 size-3" />{g.behind}</span>
+              <span className={g.modified + g.untracked ? "text-amber-900" : ""}>{g.modified} modified · {g.untracked} untracked</span>
+            </>
+          ) : (
+            <span className="font-sans text-label-13 text-gray-800">Not a Git repository</span>
+          )}
         </div>
-      ) : (
-        <span className="text-label-13 text-gray-800">Not a Git repository</span>
-      )}
-      <Button variant="primary" prefix={<Plus className="size-4" />} onClick={() => openNewSession({ projectId: project.id })}>
+      </div>
+      <Button
+        variant="secondary"
+        prefix={<FolderOpen className="size-4" />}
+        disabled={!project.exists}
+        onClick={() => void api.openFolder({ projectId: project.id }).catch((e) => toast.error(e instanceof Error ? e.message : String(e)))}
+      >
+        Open folder
+      </Button>
+      <Button variant="primary" prefix={<Plus className="size-4" />} disabled={!project.exists} onClick={() => openNewSession({ projectId: project.id })}>
         New Session
       </Button>
     </div>

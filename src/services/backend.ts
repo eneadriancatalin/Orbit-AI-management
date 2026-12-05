@@ -1,40 +1,152 @@
 /**
  * Data-access boundary between the UI and the ORBIT backend.
  *
- * Phase 1: the Rust backend has no data commands yet, so every loader returns
- * the isolated fixtures from `src/mocks` and reports `source: "preview"`.
- * Phase 2+ replaces each loader with a Tauri `invoke` call; UI code does not
- * change because it only talks to this module.
+ * Inside the desktop shell every call is a typed Tauri `invoke` to a
+ * validated Rust command. In a plain browser tab (`npm run dev` only) there is
+ * no backend, so read-only preview fixtures are served and every mutation
+ * fails with an explicit message — nothing pretends to work.
  */
-import { isTauri } from "@tauri-apps/api/core";
-import type { Agent, Project, Session, SessionEvent } from "@/types/domain";
-import { mockAgents, mockEvents, mockProjects, mockSessions, mockTerminalTranscript } from "@/mocks/fixtures";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  Agent,
+  AgentConfiguration,
+  AppInfo,
+  ChangedFile,
+  FileDiff,
+  Project,
+  Session,
+  SessionEvent,
+  Settings,
+  StartSessionInput,
+  Worktree,
+} from "@/types/domain";
 
 export type DataSource = "preview" | "native";
-
-export interface WorkspaceSnapshot {
-  source: DataSource;
-  agents: Agent[];
-  projects: Project[];
-  sessions: Session[];
-  events: SessionEvent[];
-}
 
 export const runtime = {
   /** True when running inside the Tauri desktop shell (vs. a plain browser tab). */
   isDesktop: isTauri(),
 };
 
-export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
-  return {
-    source: "preview",
-    agents: structuredClone(mockAgents),
-    projects: structuredClone(mockProjects),
-    sessions: structuredClone(mockSessions),
-    events: structuredClone(mockEvents),
-  };
+const NEEDS_DESKTOP = "This action needs the ORBIT desktop app (the browser preview has no backend).";
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!runtime.isDesktop) throw new Error(NEEDS_DESKTOP);
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));
+  }
 }
 
-export async function loadTranscript(sessionId: string): Promise<string[]> {
-  return mockTerminalTranscript[sessionId] ?? [];
+async function preview() {
+  return import("@/mocks/fixtures");
+}
+
+export const api = {
+  appInfo: () => call<AppInfo>("app_info"),
+
+  async projects(): Promise<Project[]> {
+    if (!runtime.isDesktop) return (await preview()).mockProjects;
+    return call("projects_list");
+  },
+  addProject: (path: string) => call<Project>("project_add", { path }),
+  updateProject: (id: string, patch: { name?: string; pinned?: boolean }) => call<Project>("project_update", { id, ...patch }),
+  removeProject: (id: string) => call<void>("project_remove", { id }),
+  projectBranches: (id: string) => call<string[]>("project_branches", { id }),
+  openFolder: (target: { projectId?: string; sessionId?: string }) => call<void>("open_folder", target),
+
+  async agents(refresh = false): Promise<Agent[]> {
+    if (!runtime.isDesktop) return (await preview()).mockAgents;
+    return call("agents_list", { refresh });
+  },
+  configureAgent: (id: string, configuration: AgentConfiguration) => call<Agent[]>("agent_configure", { id, configuration }),
+  addCustomAgent: (name: string, path: string, extraArgs: string[]) => call<Agent[]>("agent_add_custom", { name, path, extraArgs }),
+  removeCustomAgent: (id: string) => call<Agent[]>("agent_remove_custom", { id }),
+
+  async sessions(): Promise<Session[]> {
+    if (!runtime.isDesktop) return (await preview()).mockSessions;
+    return call("sessions_list");
+  },
+  async events(limit = 500): Promise<SessionEvent[]> {
+    if (!runtime.isDesktop) return (await preview()).mockEvents;
+    return call("events_list", { limit });
+  },
+  startSession: (input: StartSessionInput) => call<Session>("session_start", { input }),
+  resumeSession: (id: string, mode: "resume" | "continue" | "new", cols: number, rows: number) =>
+    call<Session>("session_resume", { id, mode, cols, rows }),
+  write: (id: string, data: string) => call<void>("session_write", { id, data }),
+  sendMessage: (id: string, text: string) => call<void>("session_send_message", { id, text }),
+  resize: (id: string, cols: number, rows: number) => call<void>("session_resize", { id, cols, rows }),
+  stop: (id: string) => call<void>("session_stop", { id }),
+  async output(id: string): Promise<{ data: string; seq: number; live: boolean }> {
+    if (!runtime.isDesktop) {
+      const lines = (await preview()).mockTerminalTranscript[id] ?? [];
+      return { data: lines.join("\r\n"), seq: 0, live: false };
+    }
+    return call("session_output", { id });
+  },
+  renameSession: (id: string, title: string) => call<void>("session_rename", { id, title }),
+  deleteSession: (id: string) => call<void>("session_delete", { id }),
+  async changes(id: string): Promise<ChangedFile[]> {
+    if (!runtime.isDesktop) return [];
+    return call("session_changes", { id });
+  },
+  fileDiff: (id: string, path: string) => call<FileDiff>("session_file_diff", { id, path }),
+
+  async worktrees(): Promise<Worktree[]> {
+    if (!runtime.isDesktop) return [];
+    return call("worktrees_list");
+  },
+  removeWorktree: (path: string, force: boolean) => call<void>("worktree_remove", { path, force }),
+
+  async settings(): Promise<Settings> {
+    if (!runtime.isDesktop) return {};
+    return call("settings_get");
+  },
+  setSetting: (key: string, value: unknown) => call<void>("settings_set", { key, value }),
+
+  /** Folder ORBIT was launched with from Explorer, if the UI hasn't shown it yet. */
+  async takePendingOpen(): Promise<OpenRequest | null> {
+    if (!runtime.isDesktop) return null;
+    return call("take_pending_open");
+  },
+  async shellIntegration(): Promise<ShellIntegration> {
+    if (!runtime.isDesktop) return { supported: false, enabled: false, stale: false, executable: "" };
+    return call("shell_integration_get");
+  },
+  setShellIntegration: (enabled: boolean) => call<ShellIntegration>("shell_integration_set", { enabled }),
+};
+
+export interface OpenRequest {
+  projectId: string;
+  created: boolean;
+}
+
+export interface ShellIntegration {
+  supported: boolean;
+  enabled: boolean;
+  stale: boolean;
+  executable: string;
+}
+
+/** Subscribe to a backend event; a no-op in the browser preview. */
+export async function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
+  if (!runtime.isDesktop) return () => {};
+  return listen<T>(event, (e) => handler(e.payload));
+}
+
+export async function pickFolder(defaultPath?: string): Promise<string | null> {
+  if (!runtime.isDesktop) throw new Error(NEEDS_DESKTOP);
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const res = await open({ directory: true, multiple: false, defaultPath, title: "Choose a project folder" });
+  return typeof res === "string" ? res : null;
+}
+
+export async function pickFile(title: string): Promise<string | null> {
+  if (!runtime.isDesktop) throw new Error(NEEDS_DESKTOP);
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const res = await open({ directory: false, multiple: false, title, filters: [{ name: "Executable", extensions: ["exe", "cmd", "bat", "com"] }] });
+  return typeof res === "string" ? res : null;
 }

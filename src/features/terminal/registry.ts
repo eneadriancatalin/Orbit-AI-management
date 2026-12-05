@@ -1,0 +1,181 @@
+/**
+ * One xterm.js instance per session, kept alive across tab switches so
+ * scrollback and state survive navigation. Output arrives through a single
+ * global `pty-output` listener and is routed by session id; events whose
+ * `seq` is not newer than the attach snapshot are skipped (no duplicates).
+ */
+import { Terminal, type ITheme } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import "@xterm/xterm/css/xterm.css";
+import { api, on, runtime } from "@/services/backend";
+import { useSettings } from "@/store/settings";
+
+export interface TermEntry {
+  id: string;
+  term: Terminal;
+  fit: FitAddon;
+  search: SearchAddon;
+  host: HTMLDivElement;
+  seq: number;
+  ready: Promise<void>;
+  live: boolean;
+}
+
+const entries = new Map<string, TermEntry>();
+let listening = false;
+
+function cssVar(name: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+export function terminalTheme(): ITheme {
+  const dark = document.documentElement.classList.contains("dark");
+  return dark
+    ? {
+        background: "#0a0a0a",
+        foreground: "#ededed",
+        cursor: "#ededed",
+        cursorAccent: "#0a0a0a",
+        selectionBackground: "rgba(0, 110, 254, 0.45)",
+        black: "#1f1f1f", red: "#ff6166", green: "#62c073", yellow: "#f2a20d", blue: "#47a8ff", magenta: "#bf7af0", cyan: "#0ac7b4", white: "#ededed",
+        brightBlack: "#878787", brightRed: "#ff8589", brightGreen: "#7fd88f", brightYellow: "#ffc53d", brightBlue: "#70b8ff", brightMagenta: "#d09cf7", brightCyan: "#3dd9c6", brightWhite: "#ffffff",
+      }
+    : {
+        background: cssVar("--ds-background-100") || "#ffffff",
+        foreground: "#171717",
+        cursor: "#171717",
+        cursorAccent: "#ffffff",
+        selectionBackground: "rgba(0, 107, 255, 0.25)",
+        black: "#171717", red: "#cb2a2f", green: "#297a3a", yellow: "#aa4d00", blue: "#0068d6", magenta: "#7820bc", cyan: "#067a6e", white: "#666666",
+        brightBlack: "#8f8f8f", brightRed: "#e5484d", brightGreen: "#45a557", brightYellow: "#ffb224", brightBlue: "#006bff", brightMagenta: "#8e4ec6", brightCyan: "#12a594", brightWhite: "#171717",
+      };
+}
+
+function ensureListener() {
+  if (listening) return;
+  listening = true;
+  void on<{ sessionId: string; seq: number; data: string }>("pty-output", ({ sessionId, seq, data }) => {
+    const e = entries.get(sessionId);
+    if (!e) return;
+    void e.ready.then(() => {
+      if (seq <= e.seq) return;
+      e.seq = seq;
+      e.live = true;
+      e.term.write(data);
+    });
+  });
+}
+
+async function copySelection(term: Terminal) {
+  const sel = term.getSelection();
+  if (sel) await navigator.clipboard.writeText(sel);
+}
+
+export function getTerminal(sessionId: string): TermEntry {
+  const existing = entries.get(sessionId);
+  if (existing) return existing;
+  ensureListener();
+
+  const s = useSettings.getState().values;
+  const term = new Terminal({
+    fontFamily: `"${s["terminal.fontFamily"]}", "Geist Mono Variable", "Cascadia Mono", Consolas, monospace`,
+    fontSize: s["terminal.fontSize"],
+    lineHeight: 1.25,
+    cursorStyle: s["terminal.cursorStyle"],
+    cursorBlink: s["terminal.cursorBlink"],
+    scrollback: s["terminal.scrollback"],
+    allowProposedApi: true,
+    convertEol: false,
+    macOptionIsMeta: true,
+    theme: terminalTheme(),
+  });
+  const fit = new FitAddon();
+  const search = new SearchAddon();
+  term.loadAddon(fit);
+  term.loadAddon(search);
+  term.loadAddon(new WebLinksAddon());
+
+  const host = document.createElement("div");
+  host.style.width = "100%";
+  host.style.height = "100%";
+  term.open(host);
+
+  // Clipboard: Ctrl/Cmd+C copies a selection (otherwise sends ^C to the agent),
+  // Ctrl/Cmd+V and Ctrl+Shift+V paste.
+  term.attachCustomKeyEventHandler((ev) => {
+    if (ev.type !== "keydown") return true;
+    const mod = ev.ctrlKey || ev.metaKey;
+    const k = ev.key.toLowerCase();
+    if (mod && k === "c" && term.hasSelection()) {
+      void copySelection(term);
+      term.clearSelection();
+      return false;
+    }
+    if (mod && k === "v") {
+      ev.preventDefault();
+      void navigator.clipboard.readText().then((t) => t && term.paste(t));
+      return false;
+    }
+    // Let ORBIT's global shortcuts through.
+    if (mod && ["k", "f", "b", "i"].includes(k)) return false;
+    return true;
+  });
+
+  term.onData((data) => {
+    if (!runtime.isDesktop) return;
+    void api.write(sessionId, data).catch(() => {});
+  });
+  term.onResize(({ cols, rows }) => {
+    if (!runtime.isDesktop) return;
+    void api.resize(sessionId, cols, rows).catch(() => {});
+  });
+
+  const entry: TermEntry = { id: sessionId, term, fit, search, host, seq: 0, ready: Promise.resolve(), live: false };
+  entry.ready = api
+    .output(sessionId)
+    .then(({ data, seq, live }) => {
+      if (data) term.write(data);
+      entry.seq = seq;
+      entry.live = live;
+      if (!live && data) term.write("\r\n\x1b[2m── end of saved output ──\x1b[0m\r\n");
+    })
+    .catch((e) => term.write(`\x1b[31m${String(e)}\x1b[0m\r\n`));
+  entries.set(sessionId, entry);
+  return entry;
+}
+
+/** Reset a terminal before a session is relaunched in it. */
+export function resetTerminal(sessionId: string) {
+  const e = entries.get(sessionId);
+  if (!e) return;
+  e.seq = 0;
+  e.live = true;
+  e.term.write("\r\n\x1b[2m── session restarted ──\x1b[0m\r\n");
+}
+
+export function disposeTerminal(sessionId: string) {
+  const e = entries.get(sessionId);
+  if (!e) return;
+  e.term.dispose();
+  entries.delete(sessionId);
+}
+
+/** Apply theme / settings changes to every open terminal. */
+export function refreshTerminals() {
+  const s = useSettings.getState().values;
+  for (const e of entries.values()) {
+    e.term.options.theme = terminalTheme();
+    e.term.options.fontSize = s["terminal.fontSize"];
+    e.term.options.cursorStyle = s["terminal.cursorStyle"];
+    e.term.options.cursorBlink = s["terminal.cursorBlink"];
+    e.term.options.scrollback = s["terminal.scrollback"];
+    e.term.options.fontFamily = `"${s["terminal.fontFamily"]}", "Geist Mono Variable", Consolas, monospace`;
+    try {
+      e.fit.fit();
+    } catch {
+      /* not attached */
+    }
+  }
+}

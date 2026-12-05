@@ -34,7 +34,8 @@ import {
   ContextMenuTrigger,
   Tooltip,
 } from "@/components/ui/overlays";
-import { runtime } from "@/services/backend";
+import { api, runtime } from "@/services/backend";
+import { useSettings } from "@/store/settings";
 import { toast } from "sonner";
 import { modKey } from "@/lib/format";
 
@@ -45,6 +46,7 @@ function sameRoute(a: Route, b: Route) {
     case "project": return a.projectId === (b as typeof a).projectId;
     case "agent": return a.agentId === (b as typeof a).agentId;
     case "settings": return (a.section === "shortcuts") === ((b as typeof a).section === "shortcuts");
+    case "session": return a.sessionId === (b as typeof a).sessionId;
     case "activity": return true;
   }
 }
@@ -57,6 +59,7 @@ function NavItem({
   collapsed,
   tone,
   trailing,
+  muted,
 }: {
   icon: ReactNode;
   label: string;
@@ -65,6 +68,7 @@ function NavItem({
   collapsed: boolean;
   tone?: "amber" | "red";
   trailing?: ReactNode;
+  muted?: boolean;
 }) {
   const route = useUI((s) => s.route);
   const navigate = useUI((s) => s.navigate);
@@ -81,7 +85,7 @@ function NavItem({
       <span className={cn("flex size-4 shrink-0 items-center justify-center [&_svg]:size-4", active && "text-gray-1000")}>{icon}</span>
       {!collapsed && (
         <>
-          <span className="flex-1 truncate text-left">{label}</span>
+          <span className={cn("flex-1 truncate text-left", muted && "text-gray-700 line-through")} title={muted ? "Folder not found on disk" : undefined}>{label}</span>
           {trailing}
           {count !== undefined && count > 0 && (
             <span
@@ -148,7 +152,17 @@ export function Sidebar() {
 
   const sortedProjects = [...projects].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || a.name.localeCompare(b.name));
 
-  const notYet = (what: string) => toast(`${what} arrives in Phase 2`, { description: "Project management is backed by SQLite + Git in the next phase." });
+  const ask = useUI((s) => s.ask);
+  const { addProject, updateProject, removeProject } = useWorkspace.getState();
+  const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
+  const onAdd = () =>
+    void addProject(useSettings.getState().values["general.defaultProjectDir"] || undefined)
+      .then((p) => {
+        if (!p) return;
+        navigate({ kind: "project", projectId: p.id });
+        toast.success(`Added ${p.name}`, { description: p.git.isRepo ? `Git repository on ${p.git.branch ?? "detached HEAD"}` : "Not a Git repository: worktrees and diffs are unavailable." });
+      })
+      .catch(err);
 
   return (
     <aside
@@ -187,7 +201,7 @@ export function Sidebar() {
           collapsed={collapsed}
           action={
             <Tooltip content="Add project">
-              <IconButton size="tiny" className="size-5 opacity-0 group-hover:opacity-100" onClick={() => notYet("Adding projects")} aria-label="Add project">
+              <IconButton size="tiny" className="size-5 opacity-0 group-hover:opacity-100" onClick={onAdd} aria-label="Add project">
                 <Plus className="size-3.5" />
               </IconButton>
             </Tooltip>
@@ -201,6 +215,7 @@ export function Sidebar() {
                     collapsed={collapsed}
                     to={{ kind: "project", projectId: p.id }}
                     icon={p.git.isRepo ? <FolderGit2 /> : <Folder />}
+                    muted={!p.exists}
                     label={p.name}
                     count={sessionsByProject[p.id]}
                     trailing={
@@ -215,16 +230,37 @@ export function Sidebar() {
               </ContextMenuTrigger>
               <ContextMenuContent>
                 <ContextMenuItem icon={<Play />} onSelect={() => openNewSession({ projectId: p.id })}>New session here</ContextMenuItem>
-                <ContextMenuItem icon={<FolderOpen />} onSelect={() => notYet("Opening folders")}>Open folder</ContextMenuItem>
-                <ContextMenuItem icon={<Pin />} onSelect={() => notYet("Pinning projects")}>{p.pinned ? "Unpin" : "Pin to top"}</ContextMenuItem>
+                <ContextMenuItem icon={<FolderOpen />} onSelect={() => void api.openFolder({ projectId: p.id }).catch(err)}>Open folder</ContextMenuItem>
+                <ContextMenuItem icon={<Pin />} onSelect={() => void updateProject(p.id, { pinned: !p.pinned }).catch(err)}>{p.pinned ? "Unpin" : "Pin to top"}</ContextMenuItem>
                 <ContextMenuSeparator />
-                <ContextMenuItem icon={<Trash2 />} danger onSelect={() => notYet("Removing projects")}>Remove from ORBIT</ContextMenuItem>
+                <ContextMenuItem
+                  icon={<Trash2 />}
+                  danger
+                  onSelect={async () => {
+                    const ok = await ask({
+                      title: `Remove ${p.name} from ORBIT?`,
+                      description: "ORBIT forgets this project and its session history. The folder, its files and any branches or worktrees stay on disk untouched.",
+                      confirmLabel: "Remove project",
+                      danger: true,
+                    });
+                    if (!ok) return;
+                    try {
+                      await removeProject(p.id);
+                      const r = useUI.getState().route;
+                      if (r.kind === "project" && r.projectId === p.id) navigate({ kind: "sessions", filter: "all" });
+                    } catch (e) {
+                      err(e);
+                    }
+                  }}
+                >
+                  Remove from ORBIT
+                </ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
           ))}
           {!collapsed && (
             <button
-              onClick={() => notYet("Adding projects")}
+              onClick={onAdd}
               className="flex h-8 items-center gap-2 rounded-md px-2 text-label-14 text-gray-800 hover:bg-gray-a100 hover:text-gray-1000"
             >
               <Plus className="size-4" /> Add project

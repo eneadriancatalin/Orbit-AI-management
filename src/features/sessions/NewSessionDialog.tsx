@@ -1,32 +1,48 @@
-import { useEffect, useState } from "react";
-import { Check, FolderGit2, GitBranch, Info } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, FolderGit2, FolderPlus, GitBranch, Info, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { useUI } from "@/store/ui";
-import { useWorkspace } from "@/store/workspace";
+import { defaultTermSize, useWorkspace } from "@/store/workspace";
+import { useSettings } from "@/store/settings";
+import { api } from "@/services/backend";
 import { cn } from "@/lib/cn";
 import { modKey } from "@/lib/format";
-import { Dialog } from "@/components/ui/overlays";
+import { Dialog, Menu, MenuCheckItem, MenuContent, MenuLabel, MenuTrigger } from "@/components/ui/overlays";
 import { Button } from "@/components/ui/button";
 import { Input, Kbd, Textarea, Toggle } from "@/components/ui/primitives";
 import { AgentIcon } from "@/components/brand/AgentIcon";
-import { Menu, MenuCheckItem, MenuContent, MenuTrigger } from "@/components/ui/overlays";
 
-function Label({ children }: { children: React.ReactNode }) {
-  return <div className="mb-1.5 text-label-13 font-medium text-gray-900">{children}</div>;
+function Label({ children, hint }: { children: ReactNode; hint?: string }) {
+  return (
+    <div className="mb-1.5 flex items-baseline justify-between text-label-13 font-medium text-gray-900">
+      {children}
+      {hint && <span className="text-label-12 font-normal text-gray-700">{hint}</span>}
+    </div>
+  );
+}
+
+function slug(s: string) {
+  return (s || "session").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "session";
 }
 
 export function NewSessionDialog() {
   const open = useUI((s) => s.newSessionOpen);
   const defaults = useUI((s) => s.newSessionDefaults);
   const close = useUI((s) => s.closeNewSession);
-  const { agents, projects } = useWorkspace();
+  const openSession = useUI((s) => s.openSession);
+  const { agents, projects, startSession, addProject } = useWorkspace();
+  const prefix = useSettings((s) => s.values["git.branchPrefix"]);
 
-  const [agentId, setAgentId] = useState<string>("");
-  const [projectId, setProjectId] = useState<string>("");
+  const [agentId, setAgentId] = useState("");
+  const [projectId, setProjectId] = useState("");
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [worktree, setWorktree] = useState(true);
+  const [model, setModel] = useState("");
+  const [worktree, setWorktree] = useState(false);
   const [branch, setBranch] = useState("");
+  const [baseBranch, setBaseBranch] = useState("");
+  const [branches, setBranches] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -35,23 +51,56 @@ export function NewSessionDialog() {
     setProjectId(defaults.projectId ?? projects[0]?.id ?? "");
     setTitle("");
     setPrompt("");
+    setModel("");
     setBranch("");
-    setWorktree(true);
+    setWorktree(false);
   }, [open, defaults, agents, projects]);
 
-  const agent = agents.find((a) => a.id === agentId);
   const project = projects.find((p) => p.id === projectId);
-  const slug = (title || "new-session").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const effectiveBranch = branch || `orbit/${slug}`;
-  const canStart = !!agent && agent.installState === "installed" && !!project;
+  useEffect(() => {
+    setBranches([]);
+    setBaseBranch("");
+    if (!open || !project?.git.isRepo) return;
+    api
+      .projectBranches(project.id)
+      .then((b) => {
+        setBranches(b);
+        setBaseBranch(project.git.branch && b.includes(project.git.branch) ? project.git.branch : b[0] ?? "");
+      })
+      .catch(() => {});
+  }, [open, project?.id, project?.git.isRepo, project?.git.branch]);
 
-  const submit = () => {
+  const agent = agents.find((a) => a.id === agentId);
+  const effectiveBranch = branch.trim() || (prefix ? `orbit/${slug(title || prompt.split("\n")[0])}` : slug(title || prompt.split("\n")[0]));
+  const useWt = worktree && !!project?.git.isRepo;
+  const canStart = !!agent && agent.installState === "installed" && !!project && project.exists && !busy;
+
+  const submit = async () => {
     if (!canStart) return;
-    close();
-    toast("Session launch arrives in Phase 4", {
-      description: `${agent!.name} in ${project!.name}${worktree && project!.git.isRepo ? ` on ${effectiveBranch}` : ""}. The process manager isn't wired yet, so nothing was started.`,
-    });
+    setBusy(true);
+    try {
+      const s = await startSession({
+        projectId: project!.id,
+        agentId: agent!.id,
+        title: title.trim(),
+        prompt: prompt.trim() || undefined,
+        model: model.trim() || undefined,
+        useWorktree: useWt,
+        branch: useWt ? effectiveBranch : undefined,
+        baseBranch: useWt ? baseBranch || undefined : undefined,
+        ...defaultTermSize(),
+      });
+      close();
+      openSession(s.id);
+      toast.success(`${agent!.name} started`, { description: useWt ? `Worktree on ${s.gitBranch}` : project!.name });
+    } catch (e) {
+      toast.error("Could not start session", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const noProjects = projects.length === 0;
 
   return (
     <Dialog
@@ -59,15 +108,18 @@ export function NewSessionDialog() {
       onOpenChange={(o) => !o && close()}
       title="New session"
       description="Start an AI coding agent inside one of your projects."
-      width={600}
+      width={620}
       footer={
         <>
           <span className="flex items-center gap-1.5 text-label-12 text-gray-900">
-            <Kbd>{modKey}</Kbd><Kbd>Enter</Kbd> to start
+            <Kbd>{modKey}</Kbd>
+            <Kbd>Enter</Kbd> to start
           </span>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={close}>Cancel</Button>
-            <Button variant="primary" disabled={!canStart} onClick={submit}>Start session</Button>
+            <Button variant="primary" disabled={!canStart} loading={busy} onClick={() => void submit()}>
+              Start session
+            </Button>
           </div>
         </>
       }
@@ -75,7 +127,7 @@ export function NewSessionDialog() {
       <div
         className="flex flex-col gap-5"
         onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") submit();
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void submit();
         }}
       >
         <div>
@@ -91,6 +143,7 @@ export function NewSessionDialog() {
                   className={cn(
                     "relative flex items-center gap-3 rounded-md bg-bg-100 p-3 text-left shadow-border transition-shadow",
                     active ? "shadow-[0_0_0_1px_var(--ds-gray-1000)]" : "hover:shadow-[0_0_0_1px_var(--ds-gray-alpha-500)]",
+                    missing && !active && "opacity-60",
                   )}
                 >
                   <AgentIcon provider={a.provider} size={28} />
@@ -108,7 +161,9 @@ export function NewSessionDialog() {
           {agent && agent.installState !== "installed" && (
             <div className="mt-2 flex items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-copy-13 text-amber-900 shadow-[0_0_0_1px_var(--ds-amber-400)]">
               <Info className="mt-0.5 size-4 shrink-0" />
-              {agent.name} wasn’t found. Install its CLI or configure a path in Settings → Agents.
+              <span>
+                {agent.name} wasn’t found. Install it with <code className="font-mono text-[12px]">{agent.installHint}</code>, then re-scan in Settings → Agents.
+              </span>
             </div>
           )}
         </div>
@@ -116,29 +171,47 @@ export function NewSessionDialog() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label>Project</Label>
-            <Menu>
-              <MenuTrigger asChild>
-                <Button variant="secondary" className="w-full justify-start" prefix={<FolderGit2 className="size-4 text-gray-900" />}>
-                  <span className="flex-1 truncate text-left">{project?.name ?? "Select a project"}</span>
-                </Button>
-              </MenuTrigger>
-              <MenuContent>
-                {projects.map((p) => (
-                  <MenuCheckItem key={p.id} checked={p.id === projectId} onSelect={() => setProjectId(p.id)}>{p.name}</MenuCheckItem>
-                ))}
-              </MenuContent>
-            </Menu>
+            {noProjects ? (
+              <Button
+                variant="secondary"
+                className="w-full"
+                prefix={<FolderPlus className="size-4" />}
+                onClick={() => void addProject().then((p) => p && setProjectId(p.id)).catch((e) => toast.error(String(e.message ?? e)))}
+              >
+                Add a project folder…
+              </Button>
+            ) : (
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button variant="secondary" className="w-full justify-start" prefix={<FolderGit2 className="size-4 text-gray-900" />} suffix={<ChevronDown className="size-3.5 text-gray-700" />}>
+                    <span className="flex-1 truncate text-left">{project?.name ?? "Select a project"}</span>
+                  </Button>
+                </MenuTrigger>
+                <MenuContent className="max-h-[50vh] overflow-y-auto">
+                  {projects.map((p) => (
+                    <MenuCheckItem key={p.id} checked={p.id === projectId} onSelect={() => setProjectId(p.id)}>{p.name}</MenuCheckItem>
+                  ))}
+                </MenuContent>
+              </Menu>
+            )}
           </div>
           <div>
-            <Label>Session name</Label>
+            <Label hint="optional">Session name</Label>
             <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Fix flaky tests" autoFocus />
           </div>
         </div>
 
         <div>
-          <Label>Initial prompt</Label>
-          <Textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the task for the agent…" />
+          <Label hint="sent to the agent when it starts">Initial prompt</Label>
+          <Textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the task for the agent… (leave empty to start an interactive session)" />
         </div>
+
+        {agent?.capabilities.modelSelection && (
+          <div>
+            <Label hint={agent.configuration.defaultModel ? `default: ${agent.configuration.defaultModel}` : "agent default if empty"}>Model</Label>
+            <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={agent.provider === "claude-code" ? "e.g. opus, sonnet, or a full model id" : "model id"} className="font-mono text-[13px]" />
+          </div>
+        )}
 
         <div className="rounded-md bg-bg-200 p-3 shadow-border">
           <div className="flex items-center justify-between gap-4">
@@ -147,15 +220,33 @@ export function NewSessionDialog() {
                 <GitBranch className="size-4 text-gray-900" /> Isolated Git worktree
               </div>
               <div className="text-label-12 text-gray-900">
-                {project?.git.isRepo ? "Run the agent on its own branch without touching your checkout." : "This project isn’t a Git repository."}
+                {project?.git.isRepo ? "Run the agent on its own branch and folder, without touching your checkout." : "Available for Git repositories."}
               </div>
             </div>
-            <Toggle checked={worktree && !!project?.git.isRepo} disabled={!project?.git.isRepo} onChange={setWorktree} />
+            <Toggle checked={useWt} disabled={!project?.git.isRepo} onChange={setWorktree} />
           </div>
-          {worktree && project?.git.isRepo && (
-            <div className="mt-3 flex items-center gap-2">
-              <span className="text-label-12 text-gray-900">Branch</span>
-              <Input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder={effectiveBranch} className="font-mono text-[13px]" wrapperClassName="flex-1" />
+          {useWt && (
+            <div className="mt-3 grid grid-cols-[1fr_180px] gap-2">
+              <div>
+                <div className="mb-1 text-label-12 text-gray-900">New branch</div>
+                <Input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder={effectiveBranch} className="font-mono text-[13px]" />
+              </div>
+              <div>
+                <div className="mb-1 text-label-12 text-gray-900">From</div>
+                <Menu>
+                  <MenuTrigger asChild>
+                    <Button variant="secondary" className="w-full justify-between font-mono text-[12px]" suffix={<ChevronDown className="size-3.5 text-gray-700" />}>
+                      <span className="truncate">{baseBranch || "—"}</span>
+                    </Button>
+                  </MenuTrigger>
+                  <MenuContent align="end" className="max-h-[40vh] overflow-y-auto">
+                    <MenuLabel>Base branch</MenuLabel>
+                    {branches.map((b) => (
+                      <MenuCheckItem key={b} checked={b === baseBranch} onSelect={() => setBaseBranch(b)}>{b}</MenuCheckItem>
+                    ))}
+                  </MenuContent>
+                </Menu>
+              </div>
             </div>
           )}
         </div>

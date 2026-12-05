@@ -1,0 +1,49 @@
+import { create } from "zustand";
+import { api, runtime } from "@/services/backend";
+
+/** Typed view over the persisted (SQLite) settings with defaults. */
+export interface OrbitSettings {
+  "general.startup": "restore" | "dashboard";
+  "general.defaultProjectDir": string;
+  "terminal.fontFamily": string;
+  "terminal.fontSize": number;
+  "terminal.cursorStyle": "block" | "bar" | "underline";
+  "terminal.cursorBlink": boolean;
+  "terminal.scrollback": number;
+  "git.worktreeDir": string;
+  "git.branchPrefix": boolean;
+  "git.cleanup": "ask" | "never";
+}
+
+export const DEFAULT_SETTINGS: OrbitSettings = {
+  "general.startup": "restore",
+  "general.defaultProjectDir": "",
+  "terminal.fontFamily": "Geist Mono Variable",
+  "terminal.fontSize": 13,
+  "terminal.cursorStyle": "bar",
+  "terminal.cursorBlink": true,
+  "terminal.scrollback": 10000,
+  "git.worktreeDir": "",
+  "git.branchPrefix": true,
+  "git.cleanup": "ask",
+};
+
+interface SettingsState {
+  values: OrbitSettings;
+  loaded: boolean;
+  load: () => Promise<void>;
+  set: <K extends keyof OrbitSettings>(key: K, value: OrbitSettings[K]) => Promise<void>;
+}
+
+export const useSettings = create<SettingsState>((set) => ({
+  values: DEFAULT_SETTINGS,
+  loaded: false,
+  load: async () => {
+    const stored = await api.settings().catch(() => ({}));
+    set({ values: { ...DEFAULT_SETTINGS, ...(stored as Partial<OrbitSettings>) }, loaded: true });
+  },
+  set: async (key, value) => {
+    if (runtime.isDesktop) await api.setSetting(key, value);
+    set((s) => ({ values: { ...s.values, [key]: value } }));
+  },
+}));

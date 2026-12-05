@@ -19,11 +19,15 @@ import {
   Square,
   FileDiff,
   Bot,
+  FolderPlus,
+  RefreshCw,
+  Terminal,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { useUI } from "@/store/ui";
-import { useWorkspace } from "@/store/workspace";
+import { isLive, useWorkspace } from "@/store/workspace";
+import { useSettings } from "@/store/settings";
 import { Kbd } from "@/components/ui/primitives";
 import { StatusDot } from "@/components/ui/status";
 import { AgentIcon } from "@/components/brand/AgentIcon";
@@ -59,13 +63,14 @@ export function CommandPalette() {
   const setOpen = useUI((s) => s.setPaletteOpen);
   const ui = useUI();
   const { sessions, projects, agents } = useWorkspace();
-  const selected = sessions.find((s) => s.id === ui.selectedSessionId);
+  const focusId = ui.route.kind === "session" ? ui.route.sessionId : ui.selectedSessionId;
+  const selected = sessions.find((s) => s.id === focusId);
+  const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
   const run = (fn: () => void) => () => {
     setOpen(false);
     fn();
   };
-  const pending = (what: string, phase: number) => toast(`${what} arrives in Phase ${phase}`);
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -91,10 +96,38 @@ export function CommandPalette() {
                 <Item icon={<Plus />} onSelect={run(() => ui.openNewSession())} shortcut={[modKey, "N"]}>New session…</Item>
                 {selected && (
                   <>
-                    <Item icon={<Square />} onSelect={run(() => pending("Stopping sessions", 4))}>Stop “{selected.title}”</Item>
-                    <Item icon={<FileDiff />} onSelect={run(() => pending("The diff viewer", 5))}>Open Git changes for “{selected.title}”</Item>
+                    {ui.route.kind !== "session" && (
+                      <Item icon={<Terminal />} onSelect={run(() => ui.openSession(selected.id))}>Open terminal for “{selected.title}”</Item>
+                    )}
+                    {isLive(selected) && (
+                      <Item
+                        icon={<Square />}
+                        onSelect={run(async () => {
+                          if (await ui.ask({ title: "Stop this session?", description: "ORBIT sends Ctrl+C, then ends the agent's process tree. Files are not touched.", confirmLabel: "Stop session", danger: true }))
+                            void useWorkspace.getState().stopSession(selected.id).catch(err);
+                        })}
+                      >
+                        Stop “{selected.title}”
+                      </Item>
+                    )}
+                    <Item icon={<FileDiff />} onSelect={run(() => ui.openDiff(selected.id))}>View changes for “{selected.title}”</Item>
                   </>
                 )}
+                <Item
+                  icon={<FolderPlus />}
+                  onSelect={run(() =>
+                    void useWorkspace
+                      .getState()
+                      .addProject(useSettings.getState().values["general.defaultProjectDir"] || undefined)
+                      .then((p) => p && ui.navigate({ kind: "project", projectId: p.id }))
+                      .catch(err),
+                  )}
+                >
+                  Add project…
+                </Item>
+                <Item icon={<RefreshCw />} onSelect={run(() => void useWorkspace.getState().detectAgents().then(() => toast.success("Agents re-scanned")).catch(err))}>
+                  Re-scan agents
+                </Item>
                 <Item icon={<LayoutGrid />} onSelect={run(() => ui.setViewMode(ui.viewMode === "grid" ? "list" : "grid"))} shortcut={[modKey, "G"]}>
                   Switch to {ui.viewMode === "grid" ? "list" : "grid"} view
                 </Item>
@@ -124,10 +157,7 @@ export function CommandPalette() {
                       key={s.id}
                       value={`session ${s.title} ${p?.name} ${a?.name} ${s.gitBranch ?? ""} ${s.id}`}
                       icon={<StatusDot status={s.status} className="mx-1" />}
-                      onSelect={run(() => {
-                        ui.navigate({ kind: "sessions", filter: "all" });
-                        ui.selectSession(s.id);
-                      })}
+                      onSelect={run(() => ui.openSession(s.id))}
                     >
                       {a && <AgentIcon provider={a.provider} size={16} />}
                       <span className="truncate">{s.title}</span>
