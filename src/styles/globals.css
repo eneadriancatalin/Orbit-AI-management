@@ -1,0 +1,308 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   ORBIT design tokens — modelled on the Vercel Geist design system.
+   Geist scales: background-100/200, gray-100…1000 (+ alpha), and colour
+   scales 100…1000 where 100–300 are component backgrounds, 400–600 borders,
+   700–800 high-contrast fills and 900–1000 text.
+   ========================================================================== */
+
+:root {
+  /* Light theme */
+  --ds-background-100: #ffffff;
+  --ds-background-200: #fafafa;
+
+  --ds-gray-100: #f2f2f2;
+  --ds-gray-200: #ebebeb;
+  --ds-gray-300: #e6e6e6;
+  --ds-gray-400: #ebebeb;
+  --ds-gray-500: #c9c9c9;
+  --ds-gray-600: #a8a8a8;
+  --ds-gray-700: #8f8f8f;
+  --ds-gray-800: #7d7d7d;
+  --ds-gray-900: #666666;
+  --ds-gray-1000: #171717;
+
+  --ds-gray-alpha-100: rgba(0, 0, 0, 0.05);
+  --ds-gray-alpha-200: rgba(0, 0, 0, 0.08);
+  --ds-gray-alpha-300: rgba(0, 0, 0, 0.1);
+  --ds-gray-alpha-400: rgba(0, 0, 0, 0.08);
+  --ds-gray-alpha-500: rgba(0, 0, 0, 0.21);
+  --ds-gray-alpha-600: rgba(0, 0, 0, 0.34);
+
+  --ds-blue-100: #f0f7ff;
+  --ds-blue-200: #e9f4ff;
+  --ds-blue-300: #dfefff;
+  --ds-blue-400: #cae6ff;
+  --ds-blue-600: #5eb1ff;
+  --ds-blue-700: #006bff;
+  --ds-blue-900: #0068d6;
+  --ds-blue-1000: #00254d;
+
+  --ds-red-100: #fff0f0;
+  --ds-red-200: #ffebeb;
+  --ds-red-300: #ffe5e5;
+  --ds-red-400: #fdd8d8;
+  --ds-red-600: #f87878;
+  --ds-red-700: #e5484d;
+  --ds-red-900: #cb2a2f;
+  --ds-red-1000: #3b0d0f;
+
+  --ds-amber-100: #fff6e5;
+  --ds-amber-200: #fff4d5;
+  --ds-amber-300: #fef0cd;
+  --ds-amber-400: #ffddbf;
+  --ds-amber-600: #ffa94d;
+  --ds-amber-700: #ffb224;
+  --ds-amber-900: #aa4d00;
+  --ds-amber-1000: #4a1f00;
+
+  --ds-green-100: #effbef;
+  --ds-green-200: #eafaea;
+  --ds-green-300: #dcf6dc;
+  --ds-green-400: #c8f1c9;
+  --ds-green-600: #6fce73;
+  --ds-green-700: #45a557;
+  --ds-green-900: #297a3a;
+  --ds-green-1000: #0a2e14;
+
+  --ds-teal-700: #12a594;
+  --ds-teal-900: #067a6e;
+  --ds-purple-700: #8e4ec6;
+  --ds-purple-900: #7820bc;
+  --ds-pink-700: #e93d82;
+  --ds-pink-900: #c41562;
+
+  --ds-shadow-border: 0 0 0 1px var(--ds-gray-alpha-400);
+  --ds-shadow-small: 0 2px 2px rgba(0, 0, 0, 0.04);
+  --ds-shadow-menu: 0 0 0 1px var(--ds-gray-alpha-400), 0 4px 8px -4px rgba(0, 0, 0, 0.04),
+    0 16px 24px -8px rgba(0, 0, 0, 0.06);
+  --ds-shadow-modal: 0 0 0 1px var(--ds-gray-alpha-400), 0 1px 1px rgba(0, 0, 0, 0.02),
+    0 8px 16px -4px rgba(0, 0, 0, 0.04), 0 24px 32px -8px rgba(0, 0, 0, 0.06);
+  --ds-focus-ring: 0 0 0 1px var(--ds-gray-alpha-600), 0 0 0 4px rgba(0, 0, 0, 0.16);
+
+  color-scheme: light;
+}
+
+.dark {
+  --ds-background-100: #0a0a0a;
+  --ds-background-200: #000000;
+
+  --ds-gray-100: #1a1a1a;
+  --ds-gray-200: #1f1f1f;
+  --ds-gray-300: #292929;
+  --ds-gray-400: #2e2e2e;
+  --ds-gray-500: #454545;
+  --ds-gray-600: #878787;
+  --ds-gray-700: #8f8f8f;
+  --ds-gray-800: #7c7c7c;
+  --ds-gray-900: #a1a1a1;
+  --ds-gray-1000: #ededed;
+
+  --ds-gray-alpha-100: rgba(255, 255, 255, 0.06);
+  --ds-gray-alpha-200: rgba(255, 255, 255, 0.09);
+  --ds-gray-alpha-300: rgba(255, 255, 255, 0.13);
+  --ds-gray-alpha-400: rgba(255, 255, 255, 0.14);
+  --ds-gray-alpha-500: rgba(255, 255, 255, 0.24);
+  --ds-gray-alpha-600: rgba(255, 255, 255, 0.51);
+
+  --ds-blue-100: #06193a;
+  --ds-blue-200: #022248;
+  --ds-blue-300: #00305e;
+  --ds-blue-400: #003674;
+  --ds-blue-600: #0f6ac8;
+  --ds-blue-700: #006efe;
+  --ds-blue-900: #47a8ff;
+  --ds-blue-1000: #eaf5ff;
+
+  --ds-red-100: #330b11;
+  --ds-red-200: #440d13;
+  --ds-red-300: #5a1219;
+  --ds-red-400: #6e1a21;
+  --ds-red-600: #b42a36;
+  --ds-red-700: #e5484d;
+  --ds-red-900: #ff6166;
+  --ds-red-1000: #ffeaeb;
+
+  --ds-amber-100: #291800;
+  --ds-amber-200: #331b00;
+  --ds-amber-300: #4d2a00;
+  --ds-amber-400: #573300;
+  --ds-amber-600: #a35200;
+  --ds-amber-700: #ffb224;
+  --ds-amber-900: #f2a20d;
+  --ds-amber-1000: #fef3dd;
+
+  --ds-green-100: #0b2211;
+  --ds-green-200: #0f2c17;
+  --ds-green-300: #11351b;
+  --ds-green-400: #0c461b;
+  --ds-green-600: #1a7f37;
+  --ds-green-700: #46a758;
+  --ds-green-900: #62c073;
+  --ds-green-1000: #e5fbea;
+
+  --ds-teal-700: #12a594;
+  --ds-teal-900: #0ac7b4;
+  --ds-purple-700: #8e4ec6;
+  --ds-purple-900: #bf7af0;
+  --ds-pink-700: #e93d82;
+  --ds-pink-900: #ff4d8d;
+
+  --ds-shadow-small: 0 2px 2px rgba(0, 0, 0, 0.3);
+  --ds-shadow-menu: 0 0 0 1px var(--ds-gray-alpha-400), 0 4px 8px -4px rgba(0, 0, 0, 0.4),
+    0 16px 24px -8px rgba(0, 0, 0, 0.5);
+  --ds-shadow-modal: 0 0 0 1px var(--ds-gray-alpha-400), 0 1px 1px rgba(0, 0, 0, 0.2),
+    0 8px 16px -4px rgba(0, 0, 0, 0.4), 0 24px 32px -8px rgba(0, 0, 0, 0.5);
+  --ds-focus-ring: 0 0 0 1px var(--ds-gray-alpha-600), 0 0 0 4px rgba(255, 255, 255, 0.16);
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+
+  --color-bg-100: var(--ds-background-100);
+  --color-bg-200: var(--ds-background-200);
+  --color-gray-100: var(--ds-gray-100);
+  --color-gray-200: var(--ds-gray-200);
+  --color-gray-300: var(--ds-gray-300);
+  --color-gray-400: var(--ds-gray-400);
+  --color-gray-500: var(--ds-gray-500);
+  --color-gray-600: var(--ds-gray-600);
+  --color-gray-700: var(--ds-gray-700);
+  --color-gray-800: var(--ds-gray-800);
+  --color-gray-900: var(--ds-gray-900);
+  --color-gray-1000: var(--ds-gray-1000);
+  --color-gray-a100: var(--ds-gray-alpha-100);
+  --color-gray-a200: var(--ds-gray-alpha-200);
+  --color-gray-a300: var(--ds-gray-alpha-300);
+  --color-gray-a400: var(--ds-gray-alpha-400);
+  --color-gray-a500: var(--ds-gray-alpha-500);
+  --color-gray-a600: var(--ds-gray-alpha-600);
+
+  --color-blue-100: var(--ds-blue-100);
+  --color-blue-200: var(--ds-blue-200);
+  --color-blue-300: var(--ds-blue-300);
+  --color-blue-400: var(--ds-blue-400);
+  --color-blue-600: var(--ds-blue-600);
+  --color-blue-700: var(--ds-blue-700);
+  --color-blue-900: var(--ds-blue-900);
+  --color-blue-1000: var(--ds-blue-1000);
+  --color-red-100: var(--ds-red-100);
+  --color-red-200: var(--ds-red-200);
+  --color-red-300: var(--ds-red-300);
+  --color-red-400: var(--ds-red-400);
+  --color-red-600: var(--ds-red-600);
+  --color-red-700: var(--ds-red-700);
+  --color-red-900: var(--ds-red-900);
+  --color-red-1000: var(--ds-red-1000);
+  --color-amber-100: var(--ds-amber-100);
+  --color-amber-200: var(--ds-amber-200);
+  --color-amber-300: var(--ds-amber-300);
+  --color-amber-400: var(--ds-amber-400);
+  --color-amber-600: var(--ds-amber-600);
+  --color-amber-700: var(--ds-amber-700);
+  --color-amber-900: var(--ds-amber-900);
+  --color-amber-1000: var(--ds-amber-1000);
+  --color-green-100: var(--ds-green-100);
+  --color-green-200: var(--ds-green-200);
+  --color-green-300: var(--ds-green-300);
+  --color-green-400: var(--ds-green-400);
+  --color-green-600: var(--ds-green-600);
+  --color-green-700: var(--ds-green-700);
+  --color-green-900: var(--ds-green-900);
+  --color-green-1000: var(--ds-green-1000);
+  --color-teal-700: var(--ds-teal-700);
+  --color-teal-900: var(--ds-teal-900);
+  --color-purple-700: var(--ds-purple-700);
+  --color-purple-900: var(--ds-purple-900);
+  --color-pink-700: var(--ds-pink-700);
+  --color-pink-900: var(--ds-pink-900);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  --shadow-border: var(--ds-shadow-border);
+  --shadow-small: var(--ds-shadow-small);
+  --shadow-menu: var(--ds-shadow-menu);
+  --shadow-modal: var(--ds-shadow-modal);
+  --shadow-focus: var(--ds-focus-ring);
+
+  --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
+  --animate-fade-in: fade-in 140ms ease-out;
+  --animate-pop-in: pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes pulse-dot {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 0%, transparent); }
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Geist typography scale.  Name = role + size in px.
+   -------------------------------------------------------------------------- */
+@utility text-heading-32 { font-size: 32px; line-height: 40px; letter-spacing: -0.04em; font-weight: 600; }
+@utility text-heading-24 { font-size: 24px; line-height: 32px; letter-spacing: -0.03em; font-weight: 600; }
+@utility text-heading-20 { font-size: 20px; line-height: 26px; letter-spacing: -0.02em; font-weight: 600; }
+@utility text-heading-16 { font-size: 16px; line-height: 24px; letter-spacing: -0.01em; font-weight: 600; }
+@utility text-heading-14 { font-size: 14px; line-height: 20px; letter-spacing: -0.006em; font-weight: 600; }
+@utility text-label-16 { font-size: 16px; line-height: 20px; font-weight: 400; }
+@utility text-label-14 { font-size: 14px; line-height: 20px; font-weight: 400; }
+@utility text-label-13 { font-size: 13px; line-height: 16px; font-weight: 400; }
+@utility text-label-12 { font-size: 12px; line-height: 16px; font-weight: 400; }
+@utility text-label-11 { font-size: 11px; line-height: 14px; font-weight: 500; letter-spacing: 0.01em; }
+@utility text-copy-14 { font-size: 14px; line-height: 20px; font-weight: 400; }
+@utility text-copy-13 { font-size: 13px; line-height: 18px; font-weight: 400; }
+@utility text-button-14 { font-size: 14px; line-height: 20px; font-weight: 500; }
+@utility text-button-12 { font-size: 12px; line-height: 16px; font-weight: 500; }
+
+/* --------------------------------------------------------------------------
+   Base
+   -------------------------------------------------------------------------- */
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--ds-background-200);
+    color: var(--ds-gray-1000);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "rlig" 1, "calt" 1;
+    overflow: hidden;
+    user-select: none;
+  }
+  ::selection { background: var(--ds-blue-700); color: #fff; }
+  input, textarea, [contenteditable], .selectable { user-select: text; }
+  button { cursor: default; }
+  :focus-visible { outline: none; box-shadow: var(--ds-focus-ring); }
+
+  /* Thin, unobtrusive scrollbars */
+  * { scrollbar-width: thin; scrollbar-color: var(--ds-gray-alpha-400) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--ds-gray-alpha-400);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--ds-gray-alpha-500); }
+  ::-webkit-scrollbar-track { background: transparent; }
+}
+
+.tabular { font-variant-numeric: tabular-nums; }

@@ -1,0 +1,35 @@
+import type { SessionStatus } from "@/types/domain";
+import { cn } from "@/lib/cn";
+import { Badge, type BadgeTone } from "./primitives";
+
+/** Single source of truth for status semantics across ORBIT. */
+export const STATUS: Record<SessionStatus, { label: string; tone: BadgeTone; dot: string; text: string }> = {
+  running: { label: "Running", tone: "green", dot: "bg-green-700", text: "text-green-900" },
+  waiting: { label: "Needs input", tone: "amber", dot: "bg-amber-700", text: "text-amber-900" },
+  error: { label: "Error", tone: "red", dot: "bg-red-700", text: "text-red-900" },
+  completed: { label: "Completed", tone: "gray", dot: "bg-gray-1000", text: "text-gray-1000" },
+  idle: { label: "Idle", tone: "gray", dot: "bg-gray-600", text: "text-gray-900" },
+};
+
+export function StatusDot({ status, className }: { status: SessionStatus; className?: string }) {
+  const live = status === "running" || status === "waiting";
+  return (
+    <span
+      className={cn(
+        "relative inline-block size-2 shrink-0 rounded-full",
+        STATUS[status].dot,
+        live && "animate-pulse-dot",
+        STATUS[status].text,
+        className,
+      )}
+    />
+  );
+}
+
+export function StatusBadge({ status }: { status: SessionStatus }) {
+  return (
+    <Badge tone={STATUS[status].tone} icon={<StatusDot status={status} className="size-1.5" />}>
+      {STATUS[status].label}
+    </Badge>
+  );
+}
