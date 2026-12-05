@@ -580,8 +580,12 @@ pub async fn session_start(app: AppHandle, state: State<'_, AppState>, input: St
     }
 
     let assigns = agents::adapter_for(&agent.id).map(|a| a.assigns_session_id()).unwrap_or(false);
-    let agent_session_id = if assigns { Some(db::new_id()) } else { None };
-    let launch = build_launch(&agent, &target, LaunchMode::New, input.prompt.clone().filter(|p| !p.trim().is_empty()), input.model.clone().filter(|m| !m.is_empty()), agent_session_id.clone(), &extra_dirs);
+    if input.pick_conversation && agent.id != "claude-code" {
+        return Err(AppError::Invalid(format!("{} has no list of earlier conversations to pick from.", agent.name)));
+    }
+    let agent_session_id = if assigns && !input.pick_conversation { Some(db::new_id()) } else { None };
+    let (mode, prompt) = if input.pick_conversation { (LaunchMode::Pick, None) } else { (LaunchMode::New, input.prompt.clone().filter(|p| !p.trim().is_empty())) };
+    let launch = build_launch(&agent, &target, mode, prompt, input.model.clone().filter(|m| !m.is_empty()), agent_session_id.clone(), &extra_dirs);
 
     let ts = db::now();
     let row = SessionRow {
@@ -674,6 +678,7 @@ pub async fn session_resume(app: AppHandle, state: State<'_, AppState>, id: Stri
         LaunchMode::Resume(_) => "Conversation resumed",
         LaunchMode::ContinueLast => "Continued most recent conversation in this directory",
         LaunchMode::New => "Agent restarted with a fresh conversation",
+        LaunchMode::Pick => "Picking an earlier conversation",
     };
     let new_sid = if matches!(launch_mode, LaunchMode::New) && agents::adapter_for(&agent.id).map(|a| a.assigns_session_id()).unwrap_or(false) {
         Some(db::new_id())

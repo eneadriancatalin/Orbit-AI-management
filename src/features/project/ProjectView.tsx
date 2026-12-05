@@ -50,7 +50,7 @@ export async function quickStart(project: Project, prompt = "", agentId?: string
 }
 
 /** Start an agent for a project or a group (one agent across all the group's folders). */
-export async function startIn(scope: Scope, prompt = "", agentId?: string) {
+export async function startIn(scope: Scope, prompt = "", agentId?: string, pickConversation = false) {
   const { agents, sessions, startSession } = useWorkspace.getState();
   const agent = agentId ? agents.find((a) => a.id === agentId) : defaultAgent(agents);
   if (!agent || agent.installState !== "installed") {
@@ -69,8 +69,9 @@ export async function startIn(scope: Scope, prompt = "", agentId?: string) {
       projectId: scope.kind === "project" ? scope.project.id : scope.members[0].id,
       groupId: scope.kind === "group" ? scope.group.id : undefined,
       agentId: agent.id,
-      title: firstLine ? firstLine.slice(0, 60) : `${agent.name} ${n}`,
-      prompt: prompt.trim() || undefined,
+      title: pickConversation ? "Earlier conversation" : firstLine ? firstLine.slice(0, 60) : `${agent.name} ${n}`,
+      prompt: pickConversation ? undefined : prompt.trim() || undefined,
+      pickConversation,
       useWorktree: false,
       ...defaultTermSize(),
     });
@@ -164,6 +165,11 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
     await startIn(scope, text, agent?.id);
     setBusy(false);
   };
+  const pick = async () => {
+    setBusy(true);
+    await startIn(scope, "", agent?.id, true);
+    setBusy(false);
+  };
 
   return (
     <div className="flex h-full justify-center overflow-y-auto px-6">
@@ -224,9 +230,18 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
             ) : (
               <span className="px-1 text-label-13 text-gray-900">{agent ? agent.name : "No agent installed"}</span>
             )}
-            <Button variant="primary" loading={busy} disabled={!agent} prefix={<Play className="size-3.5" />} onClick={() => void start()}>
-              Start
-            </Button>
+            <div className="flex items-center gap-2">
+              {agent?.id === "claude-code" && !group && (
+                <Tooltip content="Claude's list of earlier conversations in this folder, including the ones from VS Code or a terminal">
+                  <Button variant="tertiary" disabled={busy} prefix={<History className="size-3.5" />} onClick={() => void pick()}>
+                    Continue earlier conversation
+                  </Button>
+                </Tooltip>
+              )}
+              <Button variant="primary" loading={busy} disabled={!agent} prefix={<Play className="size-3.5" />} onClick={() => void start()}>
+                Start
+              </Button>
+            </div>
           </div>
         </div>
 

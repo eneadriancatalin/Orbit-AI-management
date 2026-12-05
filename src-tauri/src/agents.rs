@@ -22,6 +22,9 @@ pub enum LaunchMode {
     Resume(String),
     /// Continue the most recent conversation in the working directory.
     ContinueLast,
+    /// Let the user pick an earlier conversation of this folder in the agent's
+    /// own list (e.g. ones started in VS Code or a terminal).
+    Pick,
 }
 
 #[derive(Debug, Clone)]
@@ -105,6 +108,7 @@ impl AgentAdapter for ClaudeCode {
             }
             LaunchMode::Resume(id) => args.extend(["--resume".into(), id.clone()]),
             LaunchMode::ContinueLast => args.push("--continue".into()),
+            LaunchMode::Pick => args.push("--resume".into()),
         }
         let mut prompt_in_args = false;
         if let (Some(p), true) = (&o.prompt, o.allow_text_args) {

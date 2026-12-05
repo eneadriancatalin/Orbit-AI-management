@@ -177,6 +177,10 @@ pub struct StartSessionInput {
     /// group's first project is used as the working directory.
     #[serde(default)]
     pub group_id: Option<String>,
+    /// Open the agent's list of earlier conversations in this folder instead
+    /// of starting a new one (Claude Code only).
+    #[serde(default)]
+    pub pick_conversation: bool,
     pub agent_id: String,
     pub title: String,
     pub prompt: Option<String>,

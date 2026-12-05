@@ -163,6 +163,8 @@ export interface AppInfo {
 export interface StartSessionInput {
   projectId: string;
   groupId?: string;
+  /** Open Claude's list of earlier conversations in this folder (VS Code, terminal…). */
+  pickConversation?: boolean;
   agentId: string;
   title: string;
   prompt?: string;
