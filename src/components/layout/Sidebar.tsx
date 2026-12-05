@@ -53,10 +53,11 @@ function Activity({ list }: { list?: Session[] }) {
   const t = useT();
   if (!list?.length) return null;
   const waiting = list.some((s) => s.status === "waiting");
+  const working = list.some((s) => s.status === "running");
   return (
     <span
-      className={cn("size-2 shrink-0 rounded-full", waiting ? "bg-amber-700" : "animate-pulse bg-green-700")}
-      title={waiting ? t("An agent is waiting for you") : t("An agent is working")}
+      className={cn("size-2 shrink-0 rounded-full", waiting ? "bg-amber-700" : working ? "animate-pulse bg-green-700" : "bg-blue-700")}
+      title={waiting ? t("An agent is waiting for you") : working ? t("An agent is working") : t("An agent finished and is ready")}
     />
   );
 }
@@ -79,10 +80,10 @@ function LiveSessions({ list, indent }: { list?: Session[]; indent: number }) {
           <span
             className={cn(
               "shrink-0 rounded-full px-1.5 text-[11px] font-medium leading-[18px]",
-              s.status === "waiting" ? "bg-amber-700/20 text-amber-900" : "bg-green-700/15 text-green-900",
+              s.status === "waiting" ? "bg-amber-700/20 text-amber-900" : s.status === "idle" ? "bg-blue-700/15 text-blue-900" : "bg-green-700/15 text-green-900",
             )}
           >
-            {s.status === "waiting" ? t("waiting") : t("working")}
+            {s.status === "waiting" ? t("waiting") : s.status === "idle" ? t("ready") : t("working")}
           </span>
         </button>
       ))}
@@ -420,6 +421,7 @@ export function Sidebar() {
             const live = (byProject[freeId] ?? []).filter(isLive);
             if (live.some((s) => s.status === "waiting")) return <span className="size-2 rounded-full bg-amber-700" />;
             if (live.some((s) => s.status === "running")) return <span className="size-2 animate-pulse rounded-full bg-green-700" />;
+            if (live.length) return <span className="size-2 rounded-full bg-blue-700" />;
             return null;
           })()}
         </Row>

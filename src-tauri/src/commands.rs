@@ -479,8 +479,16 @@ struct Launch {
     pending_prompt: Option<String>,
 }
 
-fn build_launch(agent: &AgentDto, target: &agents::LaunchTarget, mode: LaunchMode, prompt: Option<String>, model: Option<String>, agent_session_id: Option<String>, extra_dirs: &[String]) -> Launch {
+#[allow(clippy::too_many_arguments)]
+fn build_launch(state: &AppState, session_id: &str, agent: &AgentDto, target: &agents::LaunchTarget, mode: LaunchMode, prompt: Option<String>, model: Option<String>, agent_session_id: Option<String>, extra_dirs: &[String]) -> Launch {
     let mut args = target.prefix_args.clone();
+    // Claude Code tells ORBIT through hooks when it asks something or is done.
+    if agent.id == "claude-code" && !target.via_shell {
+        if let Some(path) = process::hooks_settings(&state.data_dir, session_id) {
+            args.push("--settings".into());
+            args.push(path.to_string_lossy().into());
+        }
+    }
     if let Some(adapter) = agents::adapter_for(&agent.id) {
         for d in extra_dirs {
             args.extend(adapter.extra_dir_args(d).unwrap_or_default());
@@ -562,6 +570,12 @@ pub async fn activity_intervals(state: State<'_, AppState>) -> AppResult<Vec<Act
                     if !matches!(open, Some(("working", _))) {
                         close(&mut open, at, &mut out);
                         open = Some(("working", at));
+                    }
+                }
+                "session.idle" => {
+                    if !matches!(open, Some(("waiting", _))) {
+                        close(&mut open, at, &mut out);
+                        open = Some(("waiting", at));
                     }
                 }
                 "session.waiting" => {
@@ -719,7 +733,7 @@ pub async fn session_start(app: AppHandle, state: State<'_, AppState>, input: St
     }
     let agent_session_id = if assigns && !input.pick_conversation { Some(db::new_id()) } else { None };
     let (mode, prompt) = if input.pick_conversation { (LaunchMode::Pick, None) } else { (LaunchMode::New, input.prompt.clone().filter(|p| !p.trim().is_empty())) };
-    let launch = build_launch(&agent, &target, mode, prompt, input.model.clone().filter(|m| !m.is_empty()), agent_session_id.clone(), &extra_dirs);
+    let launch = build_launch(&state, &session_id, &agent, &target, mode, prompt, input.model.clone().filter(|m| !m.is_empty()), agent_session_id.clone(), &extra_dirs);
 
     let ts = db::now();
     let row = SessionRow {
@@ -823,7 +837,7 @@ pub async fn session_resume(app: AppHandle, state: State<'_, AppState>, id: Stri
         Some(gid) => group_dirs(&state, gid, &agent, &target)?.1,
         None => Vec::new(),
     };
-    let launch = build_launch(&agent, &target, launch_mode, None, row.model.clone(), new_sid.clone(), &extra_dirs);
+    let launch = build_launch(&state, &id, &agent, &target, launch_mode, None, row.model.clone(), new_sid.clone(), &extra_dirs);
     if let Some(sid) = &new_sid {
         state.db.lock().unwrap().execute("UPDATE session SET agent_session_id = ?2 WHERE id = ?1", rusqlite::params![id, sid])?;
     }

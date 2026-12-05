@@ -30,6 +30,8 @@ const PERSIST_EVERY: Duration = Duration::from_millis(750);
 const PERSIST_BYTES: usize = 32 * 1024;
 /// Silence after which a live agent is considered to be waiting for input.
 pub const QUIET_FOR_WAITING: Duration = Duration::from_secs(6);
+/// Silence after which a hooked agent that is still "running" is taken as done.
+const QUIET_FOR_IDLE: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +54,9 @@ pub struct LiveSession {
     last_output: Mutex<Option<Instant>>,
     last_input: Mutex<Option<Instant>>,
     pub status: Mutex<String>,
+    /// Set once the agent reports its state through ORBIT's hooks (Claude
+    /// Code): from then on the hooks, not output silence, drive the status.
+    hooked: AtomicBool,
     stop_requested: AtomicBool,
     /// Prompt to type once the agent's UI is ready (when not passed as an arg).
     pending_prompt: Mutex<Option<String>>,
@@ -158,6 +163,7 @@ impl ProcessManager {
             last_output: Mutex::new(None),
             last_input: Mutex::new(None),
             status: Mutex::new("running".into()),
+            hooked: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             pending_prompt: Mutex::new(spec.pending_prompt.filter(|p| !p.trim().is_empty())),
             git_fingerprint: Mutex::new(git::status_fingerprint(&spec.cwd).map(|f| f.0)),
@@ -294,7 +300,7 @@ fn read_loop(app: AppHandle, live: Arc<LiveSession>, mut reader: Box<dyn Read + 
             last_persist = Instant::now();
         }
         // Agent became active again after a quiet period.
-        let was_waiting = *live.status.lock().unwrap() == "waiting";
+        let was_waiting = *live.status.lock().unwrap() == "waiting" && !live.hooked.load(Ordering::SeqCst);
         let typed_recently = live.last_input.lock().unwrap().map(|t| t.elapsed() < Duration::from_millis(600)).unwrap_or(false);
         if was_waiting && !typed_recently {
             set_status(&app, &live, "running", Some(("session.working", "Agent is working again")));
@@ -385,6 +391,54 @@ fn set_status(app: &AppHandle, live: &Arc<LiveSession>, status: &str, event: Opt
     emit_session(app, &live.id);
 }
 
+/// A state report from an agent's hook (see `hooks_settings`), forwarded by a
+/// second ORBIT process started as `orbit --orbit-hook <session> <kind>`.
+pub fn on_hook(app: &AppHandle, session_id: &str, kind: &str) {
+    let state = app.state::<AppState>();
+    let Some(live) = state.pm.get(session_id) else { return };
+    live.hooked.store(true, Ordering::SeqCst);
+    let status = live.status.lock().unwrap().clone();
+    match kind {
+        "prompt" => set_status(app, &live, "running", Some(("session.working", "Agent is working"))),
+        // A tool ran: the question or permission it waited on was answered.
+        "tool" if status == "waiting" => set_status(app, &live, "running", Some(("session.working", "Agent is working again"))),
+        "permission" | "ask" => set_status(app, &live, "waiting", Some(("session.waiting", "Agent is waiting for your answer"))),
+        "stop" => set_status(app, &live, "idle", Some(("session.idle", "Agent finished and is ready for your next message"))),
+        _ => {}
+    }
+}
+
+/// Claude Code settings that report the agent's state to ORBIT through hooks:
+/// a question or permission prompt, a finished turn, a new prompt, a tool run.
+/// Written per session; returns the file to pass with `--settings`.
+pub fn hooks_settings(data_dir: &std::path::Path, session_id: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let cmd = |kind: &str| {
+        serde_json::json!({
+            "type": "command",
+            "command": exe.to_string_lossy(),
+            "args": ["--orbit-hook", session_id, kind],
+            "async": true,
+            "timeout": 10
+        })
+    };
+    let settings = serde_json::json!({
+        "hooks": {
+            "SessionStart": [{ "hooks": [cmd("start")] }],
+            "UserPromptSubmit": [{ "hooks": [cmd("prompt")] }],
+            "Stop": [{ "hooks": [cmd("stop")] }],
+            "Notification": [{ "matcher": "permission_prompt|elicitation_dialog", "hooks": [cmd("permission")] }],
+            "PreToolUse": [{ "matcher": "AskUserQuestion", "hooks": [cmd("ask")] }],
+            "PostToolUse": [{ "hooks": [cmd("tool")] }]
+        }
+    });
+    let dir = data_dir.join("hooks");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("{session_id}.json"));
+    std::fs::write(&path, serde_json::to_vec_pretty(&settings).ok()?).ok()?;
+    Some(path)
+}
+
 /// Background monitor: waiting detection, deferred prompts, file-change events.
 pub fn start_monitor(app: AppHandle) {
     std::thread::Builder::new()
@@ -411,7 +465,14 @@ pub fn start_monitor(app: AppHandle) {
                         }
                     }
                     let status = live.status.lock().unwrap().clone();
-                    if status == "running" && quiet_for.map(|q| q > QUIET_FOR_WAITING).unwrap_or(live.started.elapsed() > QUIET_FOR_WAITING) {
+                    if live.hooked.load(Ordering::SeqCst) {
+                        // Hooks report questions and finished turns. Long silence
+                        // while "running" means a turn ended without a Stop hook
+                        // (e.g. interrupted with Esc) or the agent never got a prompt.
+                        if status == "running" && quiet_for.map(|q| q > QUIET_FOR_IDLE).unwrap_or(live.started.elapsed() > QUIET_FOR_IDLE) {
+                            set_status(&app, &live, "idle", Some(("session.idle", "Agent is ready for your next message")));
+                        }
+                    } else if status == "running" && quiet_for.map(|q| q > QUIET_FOR_WAITING).unwrap_or(live.started.elapsed() > QUIET_FOR_WAITING) {
                         set_status(&app, &live, "waiting", Some(("session.waiting", "Agent is idle — likely waiting for your input")));
                     }
                     if tick % 5 == 0 {

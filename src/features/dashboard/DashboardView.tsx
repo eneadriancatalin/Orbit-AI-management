@@ -253,10 +253,15 @@ export function DashboardView() {
   const live = sessions.filter(isLive);
   const waitingNow = live.filter((s) => s.status === "waiting").sort((a, b) => a.lastActivityAt.localeCompare(b.lastActivityAt));
   const workingNow = live.filter((s) => s.status === "running").sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
-  const finished = sessions
-    .filter((s) => !isLive(s) && s.endedAt && Date.parse(s.endedAt) >= from)
-    .sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""))
-    .slice(0, 30);
+  // Agents that finished their turn (still open, ready for you) first, then ended ones.
+  const readyNow = live.filter((s) => s.status === "idle").sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+  const finished = [
+    ...readyNow,
+    ...sessions
+      .filter((s) => !isLive(s) && s.endedAt && Date.parse(s.endedAt) >= from)
+      .sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""))
+      .slice(0, 30),
+  ];
   const started = sessions.filter((s) => Date.parse(s.startedAt) >= from).length;
   const rangeLabel = range === "today" ? "today" : range === "7d" ? "last 7 days" : range === "30d" ? "last 30 days" : "all time";
   const rangeText = t(rangeLabel);
@@ -332,7 +337,9 @@ export function DashboardView() {
             sessions={finished}
             accent="bg-blue-700"
             empty={rangeLabel === "all time" ? t("Nothing finished yet.") : t("Nothing finished {range}.", { range: rangeText })}
-            right={(s) => (s.status === "error" ? <span className="text-red-900">{t("error")}</span> : relativeTime(s.endedAt!, now))}
+            right={(s) =>
+              s.status === "idle" ? <span className="text-blue-900">{t("ready")}</span> : s.status === "error" ? <span className="text-red-900">{t("error")}</span> : relativeTime(s.endedAt!, now)
+            }
           />
         </div>
 

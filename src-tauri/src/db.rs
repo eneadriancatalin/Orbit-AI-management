@@ -418,7 +418,7 @@ pub fn delete_session(c: &Connection, id: &str) -> AppResult<()> {
 /// Sessions marked live in the DB whose process could not survive an ORBIT
 /// restart (ORBIT owns the PTY). Returns their ids.
 pub fn reconcile_orphans(c: &Connection) -> AppResult<Vec<String>> {
-    let mut st = c.prepare("SELECT id, last_activity_at FROM session WHERE status IN ('running', 'waiting', 'starting')")?;
+    let mut st = c.prepare("SELECT id, last_activity_at FROM session WHERE status IN ('running', 'waiting', 'idle', 'starting')")?;
     let rows = st
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .collect::<Result<Vec<_>, _>>()?;

@@ -412,7 +412,7 @@ function StartPanel({ scope, history }: { scope: Scope; history: Session[] }) {
 const STATUS_TEXT: Record<Session["status"], { label: string; tone: string }> = {
   running: { label: "Working…", tone: "bg-green-700/15 text-green-900" },
   waiting: { label: "Waiting for you", tone: "bg-amber-700/20 text-amber-900" },
-  idle: { label: "Idle", tone: "bg-gray-a200 text-gray-900" },
+  idle: { label: "Done, your turn", tone: "bg-blue-700/15 text-blue-900" },
   completed: { label: "Finished", tone: "bg-blue-700/15 text-blue-900" },
   stopped: { label: "Stopped", tone: "bg-gray-a200 text-gray-900" },
   error: { label: "Exited with an error", tone: "bg-red-700/15 text-red-900" },

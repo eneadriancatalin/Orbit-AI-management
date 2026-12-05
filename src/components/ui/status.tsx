@@ -10,7 +10,8 @@ export const STATUS: Record<SessionStatus, { label: string; tone: BadgeTone; dot
   error: { label: "Error", tone: "red", dot: "bg-red-700", text: "text-red-900" },
   completed: { label: "Completed", tone: "gray", dot: "bg-gray-1000", text: "text-gray-1000" },
   stopped: { label: "Stopped", tone: "gray", dot: "bg-gray-600", text: "text-gray-900" },
-  idle: { label: "Idle", tone: "gray", dot: "bg-gray-600", text: "text-gray-900" },
+  // The agent finished its turn and is ready for the next message.
+  idle: { label: "Ready", tone: "blue", dot: "bg-blue-700", text: "text-blue-900" },
 };
 
 export function StatusDot({ status, className }: { status: SessionStatus; className?: string }) {

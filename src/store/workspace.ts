@@ -203,8 +203,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
 /* ---------- selectors / derived helpers ---------- */
 
-export const LIVE_STATUSES: SessionStatus[] = ["running", "waiting"];
-export const isLive = (s: Session) => s.attached && (s.status === "running" || s.status === "waiting");
+/** Live = the agent process runs: working, waiting for an answer, or done with its turn ("idle"). */
+export const LIVE_STATUSES: SessionStatus[] = ["running", "waiting", "idle"];
+export const isLive = (s: Session) => s.attached && LIVE_STATUSES.includes(s.status);
 
 export function countByStatus(sessions: Session[]) {
   const c: Record<SessionStatus, number> = { running: 0, waiting: 0, error: 0, completed: 0, stopped: 0, idle: 0 };

@@ -57,9 +57,11 @@ function onScreen(s: Session) {
 /** Called for every session update: tells the user when an agent needs them or ends. */
 export function notifyTransition(prev: Session | undefined, next: Session) {
   if (!prev || prev.status === next.status) return;
-  const waiting = prev.status === "running" && next.status === "waiting";
-  const finished = (prev.status === "running" || prev.status === "waiting") && (next.status === "completed" || next.status === "error");
-  if (!waiting && !finished) return;
+  const waiting = (prev.status === "running" || prev.status === "idle") && next.status === "waiting";
+  // Done with its turn; not right after start, when the agent just sits ready.
+  const ready = prev.status === "running" && next.status === "idle" && Date.now() - Date.parse(next.startedAt) > 30_000;
+  const finished = (prev.status === "running" || prev.status === "waiting" || prev.status === "idle") && (next.status === "completed" || next.status === "error");
+  if (!waiting && !ready && !finished) return;
   if (onScreen(next)) return;
 
   const { values } = useSettings.getState();
@@ -71,9 +73,11 @@ export function notifyTransition(prev: Session | undefined, next: Session) {
     const w = where ?? "ORBIT";
     const title = waiting
       ? tr("{where}: the agent is waiting for you", { where: w })
-      : next.status === "error"
-        ? tr("{where}: the agent stopped with an error", { where: w })
-        : tr("{where}: the agent finished", { where: w });
+      : ready
+        ? tr("{where}: the agent is done, your turn", { where: w })
+        : next.status === "error"
+          ? tr("{where}: the agent stopped with an error", { where: w })
+          : tr("{where}: the agent finished", { where: w });
     void desktop(title, next.title, next.id);
   }
 }

@@ -77,6 +77,7 @@ const ro: Record<string, string> = {
   "{where}: the agent is waiting for you": "{where}: agentul te așteaptă",
   "{where}: the agent stopped with an error": "{where}: agentul s-a oprit cu o eroare",
   "{where}: the agent finished": "{where}: agentul a terminat",
+  "{where}: the agent is done, your turn": "{where}: agentul a terminat, e rândul tău",
 
   // Terminal
   "Search output": "Caută în output",
@@ -89,6 +90,7 @@ const ro: Record<string, string> = {
   // Status labels
   Running: "Rulează",
   "Needs input": "Te așteaptă",
+  Ready: "Gata",
   Error: "Eroare",
   Completed: "Terminat",
   Stopped: "Oprit",

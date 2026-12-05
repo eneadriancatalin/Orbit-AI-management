@@ -59,6 +59,7 @@ const ro: Record<string, string> = {
   "Start fresh": "Pornește de la zero",
   "Working…": "Lucrează…",
   "Waiting for you": "Te așteaptă",
+  "Done, your turn": "A terminat, e rândul tău",
   Idle: "Inactiv",
   Finished: "Terminat",
   Stopped: "Oprit",
