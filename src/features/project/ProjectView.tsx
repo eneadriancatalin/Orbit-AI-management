@@ -137,9 +137,13 @@ function StartPanel({ project, history }: { project: Project; history: Session[]
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void start();
+              // Enter starts; Shift+Enter adds a new line. Ignore Enter while an IME is composing.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                if (!busy) void start();
+              }
             }}
-            placeholder="Describe the task… or leave empty and just start"
+            placeholder="Describe the task and press Enter… (Shift+Enter for a new line, or leave empty and just start)"
             className="block w-full resize-none rounded-t-lg bg-transparent px-4 py-3 text-copy-14 text-gray-1000 outline-none placeholder:text-gray-700"
           />
           <div className="flex items-center justify-between border-t border-gray-a300 px-3 py-2">
