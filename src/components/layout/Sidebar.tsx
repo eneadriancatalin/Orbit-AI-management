@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { Fragment, useEffect, useMemo } from "react";
 import { FolderOpen, Pin, Play, Plus, Settings, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
@@ -10,6 +10,8 @@ import { OrbitMark } from "@/components/brand/Logo";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, Tooltip } from "@/components/ui/overlays";
 import { quickStart } from "@/features/project/ProjectView";
 import { ProjectIcon } from "@/features/project/ProjectIcon";
+import { StatusDot } from "@/components/ui/status";
+import { isLive } from "@/store/workspace";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
@@ -37,6 +39,13 @@ export function Sidebar() {
   const projects = useWorkspace((s) => s.projects);
   const sessions = useWorkspace((s) => s.sessions);
   const currentId = useCurrentProjectId();
+  const openSession = useUI((s) => s.openSession);
+  const liveByProject = useMemo(() => {
+    const m: Record<string, typeof sessions> = {};
+    for (const s of sessions) if (isLive(s)) (m[s.projectId] ??= []).push(s);
+    for (const k of Object.keys(m)) m[k].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    return m;
+  }, [sessions]);
 
   const sorted = useMemo(() => [...projects].sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name)), [projects]);
 
@@ -103,7 +112,8 @@ export function Sidebar() {
           const active = p.id === currentId;
           const act = activity[p.id];
           return (
-            <ContextMenu key={p.id}>
+            <Fragment key={p.id}>
+            <ContextMenu>
               <ContextMenuTrigger asChild>
                 <button
                   onClick={() => navigate({ kind: "project", projectId: p.id })}
@@ -140,6 +150,19 @@ export function Sidebar() {
                 </ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
+            {liveByProject[p.id]?.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => openSession(s.id)}
+                title={s.initialPrompt ?? s.title}
+                className="ml-5 flex h-7 items-center gap-2 rounded-md px-2 text-left text-label-12 text-gray-900 hover:bg-gray-a100 hover:text-gray-1000"
+              >
+                <StatusDot status={s.status} className="size-1.5" />
+                <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                <span className={cn("shrink-0", s.status === "waiting" ? "text-amber-900" : "text-gray-700")}>{s.status === "waiting" ? "waiting" : "working"}</span>
+              </button>
+            ))}
+            </Fragment>
           );
         })}
         <button onClick={addProjectFlow} className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-label-14 text-gray-800 hover:bg-gray-a100 hover:text-gray-1000">

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, FileDiff, FolderOpen, GitBranch, History, Play, Plus, RotateCcw, Settings2, Square, Trash2, X } from "lucide-react";
+import { ChevronDown, Columns2, FileDiff, FolderOpen, GitBranch, History, Play, Plus, RotateCcw, Settings2, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Agent, Project, Session } from "@/types/domain";
-import { useUI } from "@/store/ui";
+import { useUI, type PaneLayout } from "@/store/ui";
 import { defaultTermSize, isLive, useWorkspace } from "@/store/workspace";
-import { relativeTime } from "@/lib/format";
+import { duration, relativeTime } from "@/lib/format";
 import { useNow } from "@/lib/useNow";
 import { cn } from "@/lib/cn";
 import { api } from "@/services/backend";
@@ -47,7 +47,7 @@ export async function quickStart(project: Project, prompt = "", agentId?: string
   }
 }
 
-function Tab({ session, active, onClose }: { session: Session; active: boolean; onClose: () => void }) {
+function Tab({ session, active, visible, onClose }: { session: Session; active: boolean; visible?: boolean; onClose: () => void }) {
   const openSession = useUI((s) => s.openSession);
   return (
     <div
@@ -56,7 +56,7 @@ function Tab({ session, active, onClose }: { session: Session; active: boolean; 
       title={session.initialPrompt ?? session.title}
       className={cn(
         "group flex h-8 max-w-[240px] shrink-0 cursor-default items-center gap-2 rounded-md px-2.5 text-label-13 transition-colors",
-        active ? "bg-gray-a200 text-gray-1000" : "text-gray-900 hover:bg-gray-a100 hover:text-gray-1000",
+        active ? "bg-gray-a300 text-gray-1000" : visible ? "bg-gray-a100 text-gray-1000" : "text-gray-900 hover:bg-gray-a100 hover:text-gray-1000",
       )}
     >
       <StatusDot status={session.status} className="size-1.5" />
@@ -125,7 +125,7 @@ function StartPanel({ project, history }: { project: Project; history: Session[]
 
   return (
     <div className="flex h-full justify-center overflow-y-auto px-6">
-      <div className="flex w-full max-w-[640px] flex-col gap-8 py-[12vh]">
+      <div className="flex w-full max-w-[640px] flex-col gap-8 py-[10vh]">
         <div>
           <h2 className="text-heading-24">What should the agent do?</h2>
           <p className="mt-1 text-copy-14 text-gray-900">Runs in {project.path}</p>
@@ -194,37 +194,157 @@ function StartPanel({ project, history }: { project: Project; history: Session[]
   );
 }
 
+const STATUS_TEXT: Record<Session["status"], { label: string; tone: string }> = {
+  running: { label: "Working…", tone: "text-green-900" },
+  waiting: { label: "Waiting for you", tone: "text-amber-900" },
+  idle: { label: "Idle", tone: "text-gray-900" },
+  completed: { label: "Finished", tone: "text-gray-900" },
+  stopped: { label: "Stopped", tone: "text-gray-900" },
+  error: { label: "Exited with an error", tone: "text-red-900" },
+};
+
+function Pane({
+  project,
+  session,
+  history,
+  focused,
+  split,
+  onFocus,
+  onClosePane,
+}: {
+  project: Project;
+  session?: Session;
+  history: Session[];
+  focused: boolean;
+  split: boolean;
+  onFocus: () => void;
+  onClosePane: () => void;
+}) {
+  const now = useNow(1000);
+  const st = session ? STATUS_TEXT[session.status] : null;
+  return (
+    <section
+      onMouseDownCapture={onFocus}
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col",
+        split && "rounded-md shadow-border",
+        split && focused && "shadow-[0_0_0_1px_var(--ds-gray-alpha-600)]",
+      )}
+    >
+      {(split || session) && (
+        <div className={cn("flex h-9 shrink-0 items-center gap-2 border-b border-gray-a300 px-3 text-label-13", split && !focused && "opacity-70")}>
+          {session ? (
+            <>
+              <StatusDot status={session.status} />
+              <span className="min-w-0 truncate font-medium text-gray-1000" title={session.initialPrompt ?? session.title}>
+                {session.title}
+              </span>
+              <span className={cn("shrink-0", st!.tone)}>{st!.label}</span>
+              <span className="tabular shrink-0 text-gray-800">{duration(session.startedAt, session.endedAt, now)}</span>
+            </>
+          ) : (
+            <span className="text-gray-900">New agent</span>
+          )}
+          <span className="flex-1" />
+          {split && (
+            <Tooltip content="Close this pane (the session keeps running)">
+              <IconButton size="tiny" onClick={onClosePane} aria-label="Close pane">
+                <X className="size-3.5" />
+              </IconButton>
+            </Tooltip>
+          )}
+        </div>
+      )}
+      {session ? (
+        <>
+          <div className="min-h-0 flex-1 px-1 pt-1">
+            <TerminalPane key={session.id} sessionId={session.id} />
+          </div>
+          {!isLive(session) && <EndedBar session={session} />}
+        </>
+      ) : (
+        <StartPanel project={project} history={history} />
+      )}
+    </section>
+  );
+}
+
 export function ProjectView({ projectId, sessionId, fresh }: { projectId: string; sessionId?: string; fresh?: boolean }) {
   const project = useWorkspace((s) => s.projects.find((p) => p.id === projectId));
   const sessions = useWorkspace((s) => s.sessions);
   const { stopSession, deleteSession } = useWorkspace.getState();
   const openTerminals = useUI((s) => s.openTerminals);
   const lastTab = useUI((s) => s.lastTab[projectId]);
-  const { closeTerminal, setLastTab, openDiff, ask, navigate } = useUI.getState();
+  const storedLayout = useUI((s) => s.layouts[projectId]);
+  const route = useUI((s) => s.route);
+  const { closeTerminal, setLastTab, setLayout, openDiff, ask, navigate } = useUI.getState();
 
   const mine = useMemo(() => sessions.filter((s) => s.projectId === projectId), [sessions, projectId]);
-  // Tabs: running sessions plus any the user opened, oldest first.
   const tabs = useMemo(
     () => mine.filter((s) => isLive(s) || openTerminals.includes(s.id)).sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
     [mine, openTerminals],
   );
   const history = useMemo(() => [...mine].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)), [mine]);
+  const exists = (id: string | null | undefined) => !!id && mine.some((s) => s.id === id);
 
-  const activeId =
-    sessionId && mine.some((s) => s.id === sessionId)
-      ? sessionId
-      : fresh
-        ? undefined
-        : lastTab && tabs.some((t) => t.id === lastTab)
-          ? lastTab
-          : tabs.filter(isLive).at(-1)?.id;
-  const active = mine.find((s) => s.id === activeId);
+  // The saved layout for this project (panes pointing at deleted sessions become empty).
+  const layout: PaneLayout = useMemo(() => {
+    const base = storedLayout ?? { panes: [exists(lastTab) ? lastTab! : (tabs.filter(isLive).at(-1)?.id ?? null)], focus: 0 };
+    const panes = base.panes.map((id) => (exists(id) ? id : null));
+    return { panes: panes.length ? panes : [null], focus: Math.min(base.focus, Math.max(0, panes.length - 1)) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedLayout, lastTab, mine]);
+  const split = layout.panes.length > 1;
+  const save = (l: PaneLayout) => setLayout(projectId, l);
 
+  // Route → layout: an opened session goes to the focused pane (or focuses the pane already showing it);
+  // "fresh" turns the focused pane into the start panel.
+  const routeKey = JSON.stringify(route);
   useEffect(() => {
-    if (activeId) setLastTab(projectId, activeId);
-  }, [activeId, projectId, setLastTab]);
+    if (sessionId && exists(sessionId)) {
+      const at = layout.panes.indexOf(sessionId);
+      if (at >= 0) {
+        if (at !== layout.focus) save({ ...layout, focus: at });
+      } else {
+        const panes = [...layout.panes];
+        panes[layout.focus] = sessionId;
+        save({ ...layout, panes });
+      }
+      setLastTab(projectId, sessionId);
+    } else if (fresh && layout.panes[layout.focus] !== null) {
+      const panes = [...layout.panes];
+      panes[layout.focus] = null;
+      save({ ...layout, panes });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeKey]);
 
   if (!project) return null;
+
+  const focusedId = layout.panes[layout.focus] ?? undefined;
+  const focusedSession = mine.find((s) => s.id === focusedId);
+
+  const setFocus = (i: number) => {
+    if (i === layout.focus) return;
+    save({ ...layout, focus: i });
+    const id = layout.panes[i];
+    if (id) setLastTab(projectId, id);
+  };
+
+  const toggleSplit = () => {
+    if (split) {
+      save({ panes: [layout.panes[layout.focus]], focus: 0 });
+    } else {
+      // Second pane: the next open tab not already shown, else the start panel.
+      const other = tabs.find((t) => t.id !== layout.panes[0])?.id ?? null;
+      save({ panes: [layout.panes[0], other], focus: 1 });
+    }
+  };
+
+  const closePane = (i: number) => {
+    const panes = layout.panes.filter((_, j) => j !== i);
+    save({ panes, focus: 0 });
+  };
 
   const closeTab = async (s: Session) => {
     if (isLive(s)) {
@@ -238,7 +358,7 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
       await stopSession(s.id).catch(err);
     }
     closeTerminal(s.id, projectId);
-    if (activeId === s.id) navigate({ kind: "project", projectId });
+    if (route.kind === "session" && route.sessionId === s.id) navigate({ kind: "project", projectId });
   };
 
   const removeHistory = async (s: Session) => {
@@ -273,18 +393,23 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
         <div className="h-5 w-px shrink-0 bg-gray-a400" />
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {tabs.map((s) => (
-            <Tab key={s.id} session={s} active={s.id === activeId} onClose={() => void closeTab(s)} />
+            <Tab key={s.id} session={s} active={s.id === focusedId} visible={layout.panes.includes(s.id)} onClose={() => void closeTab(s)} />
           ))}
-          {active && !tabs.some((t) => t.id === active.id) && <Tab session={active} active onClose={() => void closeTab(active)} />}
-          <Tooltip content="New agent session" shortcut="Ctrl N">
-            <IconButton size="tiny" className="shrink-0" onClick={() => navigate({ kind: "project", projectId, fresh: true })} aria-label="New session">
+          {focusedSession && !tabs.some((t) => t.id === focusedSession.id) && <Tab session={focusedSession} active onClose={() => void closeTab(focusedSession)} />}
+          <Tooltip content="New agent" shortcut="Ctrl N">
+            <IconButton size="tiny" className="shrink-0" onClick={() => navigate({ kind: "project", projectId, fresh: true })} aria-label="New agent">
               <Plus className="size-4" />
             </IconButton>
           </Tooltip>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {active && g.isRepo && (
-            <Button size="small" variant="tertiary" prefix={<FileDiff className="size-4" />} onClick={() => openDiff(active.id)}>
+          <Tooltip content={split ? "Back to one pane" : "Split: two sessions side by side"}>
+            <IconButton active={split} onClick={toggleSplit} aria-label="Toggle split view">
+              <Columns2 className="size-4" />
+            </IconButton>
+          </Tooltip>
+          {focusedSession && g.isRepo && (
+            <Button size="small" variant="tertiary" prefix={<FileDiff className="size-4" />} onClick={() => openDiff(focusedSession.id)}>
               Changes
             </Button>
           )}
@@ -293,7 +418,7 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
               <FolderOpen className="size-4" />
             </IconButton>
           </Tooltip>
-          {active && (
+          {focusedSession && (
             <Menu>
               <MenuTrigger asChild>
                 <IconButton aria-label="Session options">
@@ -301,13 +426,12 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
                 </IconButton>
               </MenuTrigger>
               <MenuContent align="end">
-                {isLive(active) && (
-                  <MenuItem icon={<Square />} danger onSelect={() => void closeTab(active)}>
+                {isLive(focusedSession) ? (
+                  <MenuItem icon={<Square />} danger onSelect={() => void closeTab(focusedSession)}>
                     Stop session
                   </MenuItem>
-                )}
-                {!isLive(active) && (
-                  <MenuItem icon={<Trash2 />} danger onSelect={() => void removeHistory(active)}>
+                ) : (
+                  <MenuItem icon={<Trash2 />} danger onSelect={() => void removeHistory(focusedSession)}>
                     Delete session
                   </MenuItem>
                 )}
@@ -321,17 +445,21 @@ export function ProjectView({ projectId, sessionId, fresh }: { projectId: string
         </div>
       </div>
 
-      {/* Body */}
-      {active ? (
-        <>
-          <div className="min-h-0 flex-1 px-1 pt-1">
-            <TerminalPane sessionId={active.id} />
-          </div>
-          {!isLive(active) && <EndedBar session={active} />}
-        </>
-      ) : (
-        <StartPanel project={project} history={history} />
-      )}
+      {/* Panes */}
+      <div className={cn("flex min-h-0 flex-1", split && "gap-2 p-2")}>
+        {layout.panes.map((id, i) => (
+          <Pane
+            key={i}
+            project={project}
+            session={mine.find((s) => s.id === id)}
+            history={history}
+            focused={i === layout.focus}
+            split={split}
+            onFocus={() => setFocus(i)}
+            onClosePane={() => closePane(i)}
+          />
+        ))}
+      </div>
     </div>
   );
 }

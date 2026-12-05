@@ -40,6 +40,9 @@ export function TerminalPane({ sessionId, focusKey }: { sessionId: string; focus
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // With two panes, Ctrl+F searches the one that has focus.
+      const root = ref.current?.parentElement;
+      if (root && !root.contains(document.activeElement) && document.querySelectorAll("[data-terminal-pane]").length > 1) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         e.preventDefault();
         setSearchOpen(true);
@@ -58,7 +61,7 @@ export function TerminalPane({ sessionId, focusKey }: { sessionId: string; focus
   };
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full" data-terminal-pane>
       <div ref={ref} className="h-full w-full px-3 py-2" />
       {searchOpen && (
         <div className="absolute right-4 top-3 z-10 flex animate-pop-in items-center gap-1 rounded-lg bg-bg-100 p-1 shadow-menu">

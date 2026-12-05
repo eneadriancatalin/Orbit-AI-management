@@ -17,6 +17,13 @@ export type SortKey = "activity" | "started" | "status" | "title";
 export type GroupKey = "none" | "project" | "agent" | "status";
 export type Theme = "dark" | "light" | "system";
 
+/** How a project's work area is laid out: one or two side-by-side panes.
+ *  A pane holds a session id, or null for the "start an agent" panel. */
+export interface PaneLayout {
+  panes: (string | null)[];
+  focus: number;
+}
+
 export interface ConfirmRequest {
   title: string;
   description: string;
@@ -42,6 +49,7 @@ interface UIState {
   openTerminals: string[];
   /** Last terminal tab shown per project. */
   lastTab: Record<string, string>;
+  layouts: Record<string, PaneLayout>;
   diffSessionId: string | null;
   confirm: ConfirmRequest | null;
 
@@ -49,6 +57,7 @@ interface UIState {
   openSession: (id: string) => void;
   closeTerminal: (id: string, projectId?: string) => void;
   setLastTab: (projectId: string, sessionId: string) => void;
+  setLayout: (projectId: string, layout: PaneLayout) => void;
   setViewMode: (v: ViewMode) => void;
   setSort: (s: SortKey) => void;
   setGroup: (g: GroupKey) => void;
@@ -81,6 +90,7 @@ export const useUI = create<UIState>()(
       newSessionDefaults: {},
       openTerminals: [],
       lastTab: {},
+      layouts: {},
       diffSessionId: null,
       confirm: null,
 
@@ -97,12 +107,16 @@ export const useUI = create<UIState>()(
         const onIt = s.route.kind === "session" && s.route.sessionId === id;
         const lastTab = { ...s.lastTab };
         for (const k of Object.keys(lastTab)) if (lastTab[k] === id) delete lastTab[k];
+        const layouts: Record<string, PaneLayout> = {};
+        for (const [k, l] of Object.entries(s.layouts)) layouts[k] = { ...l, panes: l.panes.map((x) => (x === id ? null : x)) };
         set({
           openTerminals: remaining,
           lastTab,
+          layouts,
           route: onIt && projectId ? { kind: "project", projectId } : s.route,
         });
       },
+      setLayout: (projectId, layout) => set((s) => ({ layouts: { ...s.layouts, [projectId]: layout } })),
       setLastTab: (projectId, sessionId) => set((s) => (s.lastTab[projectId] === sessionId ? s : { lastTab: { ...s.lastTab, [projectId]: sessionId } })),
       setViewMode: (viewMode) => set({ viewMode }),
       setSort: (sort) => set({ sort }),
@@ -144,6 +158,7 @@ export const useUI = create<UIState>()(
         route: s.route,
         openTerminals: s.openTerminals,
         lastTab: s.lastTab,
+        layouts: s.layouts,
       }),
     },
   ),
