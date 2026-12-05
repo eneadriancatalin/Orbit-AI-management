@@ -145,6 +145,14 @@ export const api = {
     return call("project_links", { projectId });
   },
 
+  /** Images the agent mentioned or created since it started, newest first. */
+  async sessionImages(sessionId: string): Promise<ImageRef[]> {
+    if (!runtime.isDesktop) return [];
+    return call("session_images", { sessionId });
+  },
+  imageData: (sessionId: string, path: string) => call<string>("image_data", { sessionId, path }),
+  imageOpen: (sessionId: string, path: string) => call<void>("image_open", { sessionId, path }),
+
   /** A newer signed release, or null when ORBIT is up to date. */
   async updateCheck(): Promise<UpdateInfo | null> {
     if (!runtime.isDesktop) return null;
@@ -153,6 +161,14 @@ export const api = {
   /** Download, verify, install and restart. Stops running agents first. */
   updateInstall: () => call<void>("update_install"),
 };
+
+export interface ImageRef {
+  path: string;
+  name: string;
+  modified: number;
+  bytes: number;
+  source: "mentioned" | "created";
+}
 
 export interface UpdateInfo {
   version: string;

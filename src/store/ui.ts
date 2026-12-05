@@ -58,6 +58,8 @@ interface UIState {
   groupDialog: { groupId?: string; preselect?: string[] } | null;
   collapsedGroups: Record<string, boolean>;
   renameProjectId: string | null;
+  /** Image viewer: the image shown and the list it belongs to (for ← →). */
+  imageView: { sessionId: string; path: string; list: string[] } | null;
   openGroupDialog: (d: { groupId?: string; preselect?: string[] } | null) => void;
   toggleGroupCollapsed: (id: string) => void;
 
@@ -103,6 +105,7 @@ export const useUI = create<UIState>()(
       confirm: null,
       groupDialog: null,
       renameProjectId: null,
+      imageView: null,
       collapsedGroups: {},
       openGroupDialog: (groupDialog) => set({ groupDialog }),
       toggleGroupCollapsed: (id) => set((s) => ({ collapsedGroups: { ...s.collapsedGroups, [id]: !s.collapsedGroups[id] } })),

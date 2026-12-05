@@ -6,6 +6,7 @@ import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
 import { GroupDialog } from "@/features/project/GroupDialog";
 import { RenameDialog } from "@/features/project/RenameDialog";
+import { ImageViewer } from "@/features/images/Images";
 import { DashboardView } from "@/features/dashboard/DashboardView";
 import { installFocusHandler } from "@/features/notify/notify";
 import { ProjectView } from "@/features/project/ProjectView";
@@ -176,6 +177,7 @@ export function App() {
       <ConfirmDialog />
       <GroupDialog />
       <RenameDialog />
+      <ImageViewer />
       <Toaster
         theme={theme === "light" ? "light" : "dark"}
         position="bottom-right"

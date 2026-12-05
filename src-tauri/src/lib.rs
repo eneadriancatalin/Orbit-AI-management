@@ -14,6 +14,7 @@ mod commands;
 mod db;
 mod error;
 mod git;
+mod images;
 mod models;
 mod process;
 mod procutil;
@@ -98,6 +99,9 @@ pub fn run() {
             commands::project_icon,
             commands::activity_intervals,
             commands::git_commit,
+            images::session_images,
+            images::image_data,
+            images::image_open,
             commands::open_in_editor,
             commands::open_url,
             commands::project_links,

@@ -5,6 +5,7 @@ import {
   Code2,
   Columns2,
   Globe,
+  ImageIcon,
   FileDiff,
   FolderOpen,
   GitBranch,
@@ -34,6 +35,7 @@ import { StatusDot } from "@/components/ui/status";
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tooltip } from "@/components/ui/overlays";
 import { TerminalPane } from "@/features/terminal/TerminalPane";
+import { ImagesPanel, useSessionImages } from "@/features/images/Images";
 import { ProjectIcon } from "./ProjectIcon";
 import { disposeTerminal, resetTerminal } from "@/features/terminal/registry";
 
@@ -401,6 +403,8 @@ function Pane({
 }) {
   const now = useNow(1000);
   const st = session ? STATUS_TEXT[session.status] : null;
+  const images = useSessionImages(session?.id, !!session && isLive(session));
+  const [showImages, setShowImages] = useState(false);
   return (
     <section
       onMouseDownCapture={onFocus}
@@ -418,6 +422,21 @@ function Pane({
           <span className={cn("shrink-0 rounded-full px-2 text-label-12 font-medium leading-5", st!.tone)}>{st!.label}</span>
           <span className="tabular shrink-0 text-gray-800">{duration(session.startedAt, session.endedAt, now)}</span>
           <span className="flex-1" />
+          {(images.length > 0 || showImages) && (
+            <Tooltip content="Images the agent made, read or mentioned">
+              <button
+                onClick={() => setShowImages((v) => !v)}
+                className={cn(
+                  "flex h-6 items-center gap-1.5 rounded-md px-2 text-label-12 transition-colors",
+                  showImages ? "bg-blue-700/15 text-blue-900" : "text-gray-900 hover:bg-gray-a200 hover:text-gray-1000",
+                )}
+              >
+                <ImageIcon className="size-3.5" />
+                Images
+                <span className="tabular">{images.length}</span>
+              </button>
+            </Tooltip>
+          )}
           {split && (
             <Tooltip content="Close this pane (the session keeps running)">
               <IconButton size="tiny" onClick={onClosePane} aria-label="Close pane">
@@ -437,8 +456,11 @@ function Pane({
       )}
       {session ? (
         <>
-          <div className="min-h-0 flex-1 px-1 pt-1">
-            <TerminalPane key={session.id} sessionId={session.id} />
+          <div className="flex min-h-0 flex-1">
+            <div className="min-h-0 min-w-0 flex-1 px-1 pt-1">
+              <TerminalPane key={session.id} sessionId={session.id} />
+            </div>
+            {showImages && <ImagesPanel sessionId={session.id} images={images} onClose={() => setShowImages(false)} />}
           </div>
           {!isLive(session) && <EndedBar session={session} />}
         </>

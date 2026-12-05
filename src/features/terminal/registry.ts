@@ -4,8 +4,9 @@
  * global `pty-output` listener and is routed by session id; events whose
  * `seq` is not newer than the attach snapshot are skipped (no duplicates).
  */
-import { Terminal, type ITheme } from "@xterm/xterm";
+import { Terminal, type ILink, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { useUI } from "@/store/ui";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
@@ -95,7 +96,29 @@ export function getTerminal(sessionId: string): TermEntry {
   const search = new SearchAddon();
   term.loadAddon(fit);
   term.loadAddon(search);
-  term.loadAddon(new WebLinksAddon());
+  term.loadAddon(new WebLinksAddon((e, uri) => {
+    e.preventDefault();
+    void api.openUrl(uri).catch(() => {});
+  }));
+  // Image paths in the output (screenshots, assets) open in ORBIT's image viewer.
+  term.registerLinkProvider({
+    provideLinks(y, callback) {
+      const line = term.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
+      const re = /(?:[A-Za-z]:[\\/][^"<>|?*\n]*?|[^\s"'`()<>|,]+)\.(?:png|jpe?g|gif|webp|bmp|svg|avif)\b/gi;
+      const links: ILink[] = [];
+      for (const m of line.matchAll(re)) {
+        const text = m[0];
+        const x = (m.index ?? 0) + 1;
+        links.push({
+          range: { start: { x, y }, end: { x: x + text.length - 1, y } },
+          text,
+          decorations: { underline: true, pointerCursor: true },
+          activate: () => useUI.setState({ imageView: { sessionId, path: text, list: [text] } }),
+        });
+      }
+      callback(links.length ? links : undefined);
+    },
+  });
 
   const host = document.createElement("div");
   host.style.width = "100%";
