@@ -6,6 +6,7 @@
  */
 import { Terminal, type ILink, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { pastedImage } from "@/lib/pasteImage";
 import { useUI } from "@/store/ui";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -200,6 +201,19 @@ export function getTerminal(sessionId: string): TermEntry {
   host.style.height = "100%";
   term.open(host);
   smoothWheel(term, host);
+  // A pasted image is saved as a file and its path pasted: agents like
+  // Claude Code attach an image whose path is pasted.
+  host.addEventListener(
+    "paste",
+    (e) => {
+      const img = pastedImage(e);
+      if (!img) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void img.then((path) => term.paste(path + " ")).catch(() => {});
+    },
+    true,
+  );
 
   // Clipboard: Ctrl/Cmd+C copies a selection (otherwise sends ^C to the agent),
   // Ctrl/Cmd+V and Ctrl+Shift+V paste.
@@ -212,11 +226,9 @@ export function getTerminal(sessionId: string): TermEntry {
       term.clearSelection();
       return false;
     }
-    if (mod && k === "v") {
-      ev.preventDefault();
-      void navigator.clipboard.readText().then((t) => t && term.paste(t));
-      return false;
-    }
+    // Paste: leave it to the browser's paste event (text below, images in
+    // the listener on the host), so screenshots paste too.
+    if (mod && k === "v") return false;
     // Let ORBIT's global shortcuts through.
     if (mod && ["k", "f", "b", "i"].includes(k)) return false;
     return true;

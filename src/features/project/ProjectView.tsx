@@ -44,6 +44,7 @@ import { useFreeProjectId } from "@/features/free/free";
 import { ProjectIcon } from "./ProjectIcon";
 import { disposeTerminal, getTerminal, resetTerminal, syncSize } from "@/features/terminal/registry";
 import { BroadcastDialog, groupAgents } from "./BroadcastDialog";
+import { pastedImage } from "@/lib/pasteImage";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
@@ -560,6 +561,16 @@ function Composer({ sessionId }: { sessionId: string }) {
         rows={1}
         value={text}
         onChange={(e) => setText(e.target.value)}
+        onPaste={(e) => {
+          const img = pastedImage(e.nativeEvent);
+          if (!img) return;
+          e.preventDefault();
+          const el = e.currentTarget;
+          const [a, b] = [el.selectionStart, el.selectionEnd];
+          void img
+            .then((path) => setText((t) => `${t.slice(0, a)}${a > 0 && !/\s$/.test(t.slice(0, a)) ? " " : ""}${path} ${t.slice(b)}`))
+            .catch(err);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();

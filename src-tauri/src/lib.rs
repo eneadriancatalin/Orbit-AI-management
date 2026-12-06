@@ -121,6 +121,7 @@ pub fn run() {
             images::session_images,
             images::image_data,
             images::image_open,
+            images::image_paste_save,
             commands::open_in_editor,
             commands::open_url,
             commands::project_links,

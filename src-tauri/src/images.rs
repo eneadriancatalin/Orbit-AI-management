@@ -252,3 +252,34 @@ mod tests {
         assert!(candidates("file.pngx and package.json").is_empty());
     }
 }
+
+/// Saves an image pasted into ORBIT (clipboard) as a file the agent can
+/// read; returns its path. Pasted images older than a week are removed.
+#[tauri::command]
+pub async fn image_paste_save(state: State<'_, AppState>, data: String, ext: String) -> AppResult<String> {
+    use base64::Engine;
+    let ext = match ext.to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => "jpg",
+        "gif" => "gif",
+        "webp" => "webp",
+        "bmp" => "bmp",
+        _ => "png",
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.split_once(',').map(|(_, b)| b).unwrap_or(&data))
+        .map_err(|e| crate::error::AppError::Invalid(format!("Not an image: {e}")))?;
+    let dir = state.data_dir.join("pasted");
+    std::fs::create_dir_all(&dir)?;
+    if let Ok(list) = std::fs::read_dir(&dir) {
+        let week = std::time::Duration::from_secs(7 * 24 * 3600);
+        for f in list.flatten() {
+            if f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|a| a > week).unwrap_or(false) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
+    let name = format!("paste-{}.{ext}", chrono::Local::now().format("%Y%m%d-%H%M%S-%3f"));
+    let path = dir.join(name);
+    std::fs::write(&path, bytes)?;
+    Ok(path.to_string_lossy().into_owned())
+}

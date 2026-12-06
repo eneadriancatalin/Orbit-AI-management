@@ -155,6 +155,8 @@ export const api = {
   },
   imageData: (sessionId: string, path: string) => call<string>("image_data", { sessionId, path }),
   imageOpen: (sessionId: string, path: string) => call<void>("image_open", { sessionId, path }),
+  /** Save a pasted image (data URL) as a file; returns its path. */
+  pasteImage: (data: string, ext: string) => call<string>("image_paste_save", { data, ext }),
 
   /** A newer signed release, or null when ORBIT is up to date. */
   async updateCheck(): Promise<UpdateInfo | null> {
