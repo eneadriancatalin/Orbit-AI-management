@@ -26,6 +26,8 @@ interface WorkspaceState {
   removeProject: (id: string) => Promise<void>;
   /** Create a group, or update one: name and exactly these member projects and subgroups. */
   saveGroup: (input: { id?: string; name: string; projectIds: string[]; childGroupIds?: string[]; parentId?: string | null }) => Promise<Group>;
+  /** Save the sidebar order of sibling projects or groups (ids top to bottom). */
+  reorder: (kind: "project" | "group", ids: string[]) => Promise<void>;
   /** Nest a group in another one, or move it to the top level (null). */
   setGroupParent: (id: string, parentId: string | null) => Promise<void>;
   deleteGroup: (id: string) => Promise<void>;
@@ -156,6 +158,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await api.deleteGroup(id);
     const [projects, groups, sessions] = await Promise.all([api.projects(), api.groups(), api.sessions()]);
     set({ projects, groups, sessions });
+  },
+
+  reorder: async (kind, ids) => {
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    const at = <T extends { id: string; sortOrder?: number }>(x: T): T => (pos.has(x.id) ? { ...x, sortOrder: pos.get(x.id) } : x);
+    // Show the new order at once; the backend saves it.
+    if (kind === "project") set((s) => ({ projects: s.projects.map(at) }));
+    else set((s) => ({ groups: s.groups.map(at) }));
+    await api.reorder(kind, ids);
   },
 
   setGroupParent: async (id, parentId) => {

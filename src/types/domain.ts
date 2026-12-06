@@ -65,6 +65,8 @@ export interface Project {
   updatedAt: string;
   /** The group this project belongs to, if any. */
   groupId?: string | null;
+  /** Position among its siblings in the sidebar (manual order). */
+  sortOrder?: number;
 }
 
 /** A stretch of time a session spent working or waiting for you. */
@@ -82,6 +84,8 @@ export interface Group {
   createdAt: string;
   /** The group this one is nested in, if any. */
   parentId?: string | null;
+  /** Position among its sibling groups in the sidebar (manual order). */
+  sortOrder?: number;
 }
 
 export interface ChangedFile {

@@ -29,7 +29,11 @@ export function allMembers(projects: Project[], groups: Group[], id: string): Pr
   return projects.filter((p) => p.groupId && ids.has(p.groupId)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Groups directly inside `parentId` (null: top level, also for groups whose parent is gone). */
+/** Sidebar order: the manual order, then by name. */
+export const bySidebarOrder = (a: { sortOrder?: number; name: string }, b: { sortOrder?: number; name: string }) =>
+  (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name);
+
+/** Groups directly inside `parentId` (null: top level, also for groups whose parent is gone), in sidebar order. */
 export function childGroups(groups: Group[], parentId: string | null): Group[] {
-  return groups.filter((g) => (parentId ? g.parentId === parentId : !g.parentId || !groups.some((x) => x.id === g.parentId)));
+  return groups.filter((g) => (parentId ? g.parentId === parentId : !g.parentId || !groups.some((x) => x.id === g.parentId))).sort(bySidebarOrder);
 }

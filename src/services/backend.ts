@@ -67,6 +67,7 @@ export const api = {
   createGroup: (name: string, projectIds: string[], childGroupIds: string[] = [], parentId: string | null = null) =>
     call<Group>("group_create", { name, projectIds, childGroupIds, parentId }),
   setGroupParent: (id: string, parentId: string | null) => call<Group>("group_set_parent", { id, parentId }),
+  reorder: (kind: "project" | "group", ids: string[]) => call<void>("sidebar_reorder", { kind, ids }),
   renameGroup: (id: string, name: string) => call<Group>("group_rename", { id, name }),
   deleteGroup: (id: string) => call<void>("group_delete", { id }),
   setProjectGroup: (id: string, groupId: string | null) => call<Project>("project_set_group", { id, groupId }),

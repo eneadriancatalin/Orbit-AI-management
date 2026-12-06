@@ -16,7 +16,7 @@ import { isLive } from "@/store/workspace";
 import type { Group, Project, Session } from "@/types/domain";
 import { UpdateButton } from "@/features/update/UpdateButton";
 import { useT } from "@/lib/i18n";
-import { allMembers, childGroups, subtreeIds } from "@/lib/groups";
+import { allMembers, bySidebarOrder, childGroups, subtreeIds } from "@/lib/groups";
 import { detailText } from "@/lib/detail";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
@@ -155,12 +155,48 @@ export function Sidebar() {
   // Drag a group onto another group to nest it, or out to the top level.
   const [drag, setDrag] = useState<{ kind: "p" | "g"; id: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  // Reordering: drop above or below the row under the pointer.
+  const [edge, setEdge] = useState<"before" | "after" | null>(null);
   const dragged = drag?.kind === "p" ? projects.find((p) => p.id === drag.id) : undefined;
   const draggedGroup = drag?.kind === "g" ? groups.find((g) => g.id === drag.id) : undefined;
   const endDrag = () => {
     setDrag(null);
     setOver(null);
+    setEdge(null);
   };
+  /**
+   * A row that takes drops: near its top or bottom edge the item is placed
+   * before / after it (`place`); in the middle `middle` runs, when given.
+   */
+  const rowZone = (key: string, place: ((pos: "before" | "after") => void) | null, middle: (() => void) | null) =>
+    drag && (place || middle)
+      ? {
+          onDragOver: (e: DragEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
+            const r = e.currentTarget.getBoundingClientRect();
+            const y = (e.clientY - r.top) / r.height;
+            const pos = !place ? null : middle ? (y < 0.3 ? "before" : y > 0.7 ? "after" : null) : y < 0.5 ? "before" : "after";
+            if (over !== key) setOver(key);
+            if (edge !== pos) setEdge(pos);
+          },
+          onDragLeave: (e: DragEvent) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === key ? null : o));
+          },
+          onDrop: (e: DragEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const pos = edge;
+            endDrag();
+            if (pos && place) place(pos);
+            else middle?.();
+          },
+        }
+      : {};
+  /** The blue insertion line while reordering over this row. */
+  const insertLine = (key: string) =>
+    over === key && edge ? <span aria-hidden className={cn("pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-blue-700", edge === "before" ? "-top-px" : "-bottom-px")} /> : null;
   const dropZone = (key: string, accepts: boolean, onDrop: () => void) =>
     accepts && drag
       ? {
@@ -191,6 +227,33 @@ export function Sidebar() {
       })
       .catch(err);
   };
+  /** Put project `p` before/after `target`, in target's group (moving it there if needed). */
+  const placeProject = async (p: Project, target: Project, pos: "before" | "after") => {
+    const gid = target.groupId && groups.some((g) => g.id === target.groupId) ? target.groupId : null;
+    const sibs = (gid ? (members[gid] ?? []) : ungrouped).filter((x) => x.id !== p.id);
+    sibs.splice(sibs.findIndex((x) => x.id === target.id) + (pos === "after" ? 1 : 0), 0, p);
+    const ws = useWorkspace.getState();
+    try {
+      if ((p.groupId && groups.some((g) => g.id === p.groupId) ? p.groupId : null) !== gid) await ws.setProjectGroup(p.id, gid);
+      await ws.reorder("project", sibs.map((x) => x.id));
+    } catch (e) {
+      err(e);
+    }
+  };
+  /** Put group `g` before/after `target`, among target's siblings (moving it there if needed). */
+  const placeGroup = async (g: Group, target: Group, pos: "before" | "after") => {
+    const parent = target.parentId && groups.some((x) => x.id === target.parentId) ? target.parentId : null;
+    if (parent && subtreeIds(groups, g.id).has(parent)) return;
+    const sibs = childGroups(groups, parent).filter((x) => x.id !== g.id);
+    sibs.splice(sibs.findIndex((x) => x.id === target.id) + (pos === "after" ? 1 : 0), 0, g);
+    const ws = useWorkspace.getState();
+    try {
+      if ((g.parentId && groups.some((x) => x.id === g.parentId) ? g.parentId : null) !== parent) await ws.setGroupParent(g.id, parent);
+      await ws.reorder("group", sibs.map((x) => x.id));
+    } catch (e) {
+      err(e);
+    }
+  };
   const nest = (g: Group, parent: Group | null) => {
     void useWorkspace
       .getState()
@@ -214,7 +277,7 @@ export function Sidebar() {
     return { byProject, byGroup };
   }, [sessions]);
 
-  const byName = (a: Project, b: Project) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name);
+  const byName = (a: Project, b: Project) => Number(b.pinned) - Number(a.pinned) || bySidebarOrder(a, b);
   const ungrouped = useMemo(() => projects.filter((p) => p.id !== freeId && (!p.groupId || !groups.some((g) => g.id === p.groupId))).sort(byName), [projects, groups, freeId]);
   const members = useMemo(() => {
     const m: Record<string, Project[]> = {};
@@ -279,9 +342,15 @@ export function Sidebar() {
                 setDrag({ kind: "p", id: p.id });
               }}
               onDragEnd={endDrag}
-              className={cn("rounded-md", drag?.id === p.id && "opacity-40", over === `p:${p.id}` && "shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
-              {...dropZone(`p:${p.id}`, !inGroup && !!dragged && dragged.id !== p.id && !dragged.groupId, () => dragged && openGroupDialog({ preselect: [p.id, dragged.id] }))}
+              className={cn("relative rounded-md", drag?.id === p.id && "opacity-40", over === `p:${p.id}` && !edge && "shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
+              {...rowZone(
+                `p:${p.id}`,
+                dragged && dragged.id !== p.id ? (pos) => void placeProject(dragged, p, pos) : null,
+                // Middle of an ungrouped project: a new group with both.
+                !inGroup && dragged && dragged.id !== p.id && !dragged.groupId ? () => openGroupDialog({ preselect: [p.id, dragged.id] }) : null,
+              )}
             >
+              {insertLine(`p:${p.id}`)}
               <Row active={p.id === currentId} onClick={() => navigate({ kind: "project", projectId: p.id })} title={p.exists ? p.path : t("Folder not found: {path}", { path: p.path })} style={{ paddingLeft: pad(level) }}>
                 <ProjectIcon project={p} />
                 <span className={cn("min-w-0 flex-1 truncate", !p.exists && "text-gray-700 line-through")}>{p.name}</span>
@@ -358,7 +427,12 @@ export function Sidebar() {
                 setDrag({ kind: "g", id: g.id });
               }}
               onDragEnd={endDrag}
+              className={cn("relative rounded-md", over === `h:${g.id}` && !edge && "shadow-[0_0_0_1.5px_var(--ds-blue-700)]")}
+              {...(draggedGroup && draggedGroup.id !== g.id && !subtreeIds(groups, draggedGroup.id).has(g.id)
+                ? rowZone(`h:${g.id}`, (pos) => void placeGroup(draggedGroup, g, pos), accepts ? () => nest(draggedGroup, g) : null)
+                : {})}
             >
+              {insertLine(`h:${g.id}`)}
               <Row active={g.id === currentGroup} onClick={() => navigate({ kind: "group", groupId: g.id })} title={t("{name}: one agent across {n} projects", { name: g.name, n: all.length })} style={{ paddingLeft: pad(depth) }}>
                 <span
                   role="button"

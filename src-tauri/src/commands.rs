@@ -630,6 +630,12 @@ pub async fn group_create(
     db::get_group(&c, &g.id)
 }
 
+/// Saves the sidebar order of sibling projects or groups (`kind`: "project" or "group").
+#[tauri::command]
+pub async fn sidebar_reorder(state: State<'_, AppState>, kind: String, ids: Vec<String>) -> AppResult<()> {
+    db::reorder(&mut state.db.lock().unwrap(), &kind, &ids)
+}
+
 #[tauri::command]
 pub async fn group_set_parent(state: State<'_, AppState>, id: String, parent_id: Option<String>) -> AppResult<GroupRow> {
     db::set_group_parent(&state.db.lock().unwrap(), &id, parent_id.as_deref())

@@ -11,6 +11,8 @@ pub struct ProjectRow {
     pub created_at: String,
     pub updated_at: String,
     pub group_id: Option<String>,
+    /// Position among its siblings in the sidebar (manual order).
+    pub sort_order: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -21,6 +23,8 @@ pub struct GroupRow {
     pub created_at: String,
     /// The group this one is nested in, if any.
     pub parent_id: Option<String>,
+    /// Position among its sibling groups in the sidebar (manual order).
+    pub sort_order: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]

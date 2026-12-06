@@ -97,6 +97,11 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE project_group ADD COLUMN parent_id TEXT REFERENCES project_group(id) ON DELETE SET NULL;
     "#,
+    // 4 — manual order of projects and groups in the sidebar (drag to reorder).
+    r#"
+    ALTER TABLE project ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE project_group ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -142,13 +147,14 @@ fn row_project(r: &Row) -> rusqlite::Result<ProjectRow> {
         path: r.get("path")?,
         pinned: r.get::<_, i64>("pinned")? != 0,
         group_id: r.get("group_id")?,
+        sort_order: r.get("sort_order")?,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
     })
 }
 
 pub fn list_projects(c: &Connection) -> AppResult<Vec<ProjectRow>> {
-    let mut st = c.prepare("SELECT * FROM project ORDER BY pinned DESC, name COLLATE NOCASE")?;
+    let mut st = c.prepare("SELECT * FROM project ORDER BY pinned DESC, sort_order, name COLLATE NOCASE")?;
     let rows = st.query_map([], row_project)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -193,17 +199,17 @@ pub fn delete_project(c: &Connection, id: &str) -> AppResult<()> {
 /* ------------------------------ groups ------------------------------ */
 
 fn row_group(r: &Row) -> rusqlite::Result<GroupRow> {
-    Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, parent_id: r.get(3)? })
+    Ok(GroupRow { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, parent_id: r.get(3)?, sort_order: r.get(4)? })
 }
 
 pub fn list_groups(c: &Connection) -> AppResult<Vec<GroupRow>> {
-    let mut st = c.prepare("SELECT id, name, created_at, parent_id FROM project_group ORDER BY name COLLATE NOCASE")?;
+    let mut st = c.prepare("SELECT id, name, created_at, parent_id, sort_order FROM project_group ORDER BY sort_order, name COLLATE NOCASE")?;
     let rows = st.query_map([], row_group)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
 pub fn get_group(c: &Connection, id: &str) -> AppResult<GroupRow> {
-    c.query_row("SELECT id, name, created_at, parent_id FROM project_group WHERE id = ?1", [id], row_group)
+    c.query_row("SELECT id, name, created_at, parent_id, sort_order FROM project_group WHERE id = ?1", [id], row_group)
         .optional()?
         .ok_or_else(|| AppError::NotFound(format!("group {id}")))
 }
@@ -217,6 +223,17 @@ pub fn insert_group(c: &Connection, name: &str, parent_id: Option<&str>) -> AppR
 pub fn rename_group(c: &Connection, id: &str, name: &str) -> AppResult<GroupRow> {
     c.execute("UPDATE project_group SET name = ?2 WHERE id = ?1", params![id, name])?;
     get_group(c, id)
+}
+
+/// Saves the sidebar order of sibling projects or groups: `ids` top to bottom.
+pub fn reorder(c: &mut Connection, table: &str, ids: &[String]) -> AppResult<()> {
+    let table = if table == "group" { "project_group" } else { "project" };
+    let tx = c.transaction()?;
+    for (i, id) in ids.iter().enumerate() {
+        tx.execute(&format!("UPDATE {table} SET sort_order = ?2 WHERE id = ?1"), params![id, i as i64])?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// The group and every group nested in it, at any depth.
