@@ -18,7 +18,7 @@ use crate::models::SessionDetail;
 use crate::state::AppState;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -27,8 +27,6 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 const TAIL_CAP: usize = 1024 * 1024;
-/// Recent output chunks kept for the phone page to poll (by seq).
-const RECENT_CAP: usize = 256 * 1024;
 const PERSIST_EVERY: Duration = Duration::from_millis(750);
 const PERSIST_BYTES: usize = 32 * 1024;
 /// Silence after which a live agent is considered to be waiting for input.
@@ -52,10 +50,6 @@ pub struct LiveSession {
     master: Mutex<Box<dyn MasterPty + Send>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     tail: Mutex<String>,
-    /// Latest output chunks with their seq, for polling clients (phone).
-    recent: Mutex<(VecDeque<(u64, String)>, usize)>,
-    /// Terminal size (cols, rows).
-    size: Mutex<(u16, u16)>,
     seq: AtomicU64,
     started: Instant,
     last_output: Mutex<Option<Instant>>,
@@ -81,28 +75,6 @@ impl LiveSession {
         w.write_all(data).map_err(|e| AppError::Process(format!("write failed: {e}")))?;
         w.flush().ok();
         Ok(())
-    }
-
-    pub fn size(&self) -> (u16, u16) {
-        *self.size.lock().unwrap()
-    }
-
-    /// Output after `since`, and the latest seq; None when `since` is too
-    /// old (no longer kept) or unknown — the caller then sends the whole tail.
-    pub fn output_since(&self, since: u64) -> Option<(String, u64)> {
-        let recent = self.recent.lock().unwrap();
-        let (chunks, _) = &*recent;
-        let latest = chunks.back().map(|c| c.0).unwrap_or_else(|| self.seq.load(Ordering::SeqCst));
-        if since == 0 || since > latest {
-            return None;
-        }
-        if since == latest {
-            return Some((String::new(), latest));
-        }
-        if chunks.front().map(|c| c.0 > since + 1).unwrap_or(true) {
-            return None;
-        }
-        Some((chunks.iter().filter(|c| c.0 > since).map(|c| c.1.as_str()).collect(), latest))
     }
 }
 
@@ -191,8 +163,6 @@ impl ProcessManager {
             master: Mutex::new(pair.master),
             killer: Mutex::new(child.clone_killer()),
             tail: Mutex::new(String::new()),
-            recent: Mutex::new((VecDeque::new(), 0)),
-            size: Mutex::new((spec.cols.max(20), spec.rows.max(5))),
             seq: AtomicU64::new(self.last_seq.lock().unwrap().get(&spec.session_id).copied().unwrap_or(0)),
             started: Instant::now(),
             last_output: Mutex::new(None),
@@ -232,7 +202,6 @@ impl ProcessManager {
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {
         if let Some(s) = self.get(id) {
-            *s.size.lock().unwrap() = (cols.max(20), rows.max(5));
             s.master
                 .lock()
                 .unwrap()
@@ -329,19 +298,7 @@ fn read_loop(app: AppHandle, live: Arc<LiveSession>, mut reader: Box<dyn Read + 
                 tail.drain(..cut);
             }
         }
-        let seq = {
-            let mut recent = live.recent.lock().unwrap();
-            let seq = live.seq.fetch_add(1, Ordering::SeqCst) + 1;
-            let (chunks, bytes) = &mut *recent;
-            chunks.push_back((seq, text.clone()));
-            *bytes += text.len();
-            while *bytes > RECENT_CAP && chunks.len() > 1 {
-                if let Some((_, old)) = chunks.pop_front() {
-                    *bytes -= old.len();
-                }
-            }
-            seq
-        };
+        let seq = live.seq.fetch_add(1, Ordering::SeqCst) + 1;
         let _ = app.emit("pty-output", OutputPayload { session_id: live.id.clone(), seq, data: text.clone() });
 
         persist_buf.push_str(&text);

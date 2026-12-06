@@ -174,35 +174,6 @@ const ro: Record<string, string> = {
   "Update and restart": "Actualizează și repornește",
   "Update to {version}": "Actualizează la {version}",
   "Updating… {pct}%": "Se actualizează… {pct}%",
-  Phone: "Telefon",
-  Copied: "Copiat",
-  "Phone access": "Acces de pe telefon",
-  "See your agents and write to them from your phone. The agents keep running on this PC; the phone reaches it through Tailscale, a free private network between your devices.":
-    "Vezi agenții și scrie-le de pe telefon. Agenții rulează tot pe acest PC; telefonul ajunge la el prin Tailscale, o rețea privată gratuită între dispozitivele tale.",
-  "Anyone with your unlocked phone can type into your agents. A new key unpairs every phone.":
-    "Oricine are telefonul tău deblocat poate scrie agenților. O cheie nouă dezasociază toate telefoanele.",
-  "Allow phone access": "Permite accesul de pe telefon",
-  "Only devices on your Tailscale network, and only with the pairing key.": "Doar dispozitivele din rețeaua ta Tailscale și doar cu cheia de asociere.",
-  "Tailscale isn't running on this PC.": "Tailscale nu rulează pe acest PC.",
-  "Install Tailscale on this PC and on your phone (tailscale.com/download).": "Instalează Tailscale pe acest PC și pe telefon (tailscale.com/download).",
-  "Sign in with the same account on both.": "Conectează-te cu același cont pe amândouă.",
-  "Come back here: the QR code appears.": "Revino aici: apare codul QR.",
-  "Check again": "Verifică din nou",
-  "Turn on Tailscale on your phone.": "Pornește Tailscale pe telefon.",
-  "Scan the code with the phone camera and open the link.": "Scanează codul cu camera telefonului și deschide linkul.",
-  "In the browser menu choose “Add to Home screen”: ORBIT opens like an app.": "Din meniul browserului alege „Adaugă pe ecranul de pornire”: ORBIT se deschide ca o aplicație.",
-  "New key": "Cheie nouă",
-  "If Windows asks whether ORBIT may use the network, allow it (private networks are enough).": "Dacă Windows întreabă dacă ORBIT poate folosi rețeaua, permite (rețelele private sunt de ajuns).",
-  "Notifications on the phone": "Notificări pe telefon",
-  "When an agent waits for you or is done and ORBIT isn't in front, your phone gets a notification too, through the free ntfy app. Tapping it opens the session.":
-    "Când un agent te așteaptă sau a terminat și ORBIT nu e în față, primești notificare și pe telefon, prin aplicația gratuită ntfy. Apăsând pe ea se deschide sesiunea.",
-  "The text passes through ntfy.sh. The topic is secret: only someone who knows it can read it.": "Textul trece prin ntfy.sh. Topicul e secret: doar cine îl știe îl poate citi.",
-  "Send notifications to the phone": "Trimite notificări pe telefon",
-  "Install the ntfy app on your phone (Google Play or App Store).": "Instalează aplicația ntfy pe telefon (Google Play sau App Store).",
-  "Tap + and subscribe to this topic:": "Apasă + și abonează-te la topicul:",
-  "Phone notifications work.": "Notificările pe telefon merg.",
-  "Test notification sent": "Notificare de test trimisă",
-  "Send a test notification": "Trimite o notificare de test",
 };
 
 export default ro;

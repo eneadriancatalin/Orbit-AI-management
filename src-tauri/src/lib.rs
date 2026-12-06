@@ -19,7 +19,6 @@ mod images;
 mod models;
 mod process;
 mod procutil;
-mod remote;
 mod shell;
 mod state;
 mod updater;
@@ -71,7 +70,6 @@ pub fn run() {
                 shell::handle_open(app.handle(), &path);
             }
             process::start_monitor(app.handle().clone());
-            remote::start_if_enabled(app.handle());
             // A click on one of ORBIT's notifications brings the window to the
             // front; the webview then opens the session the notification is about.
             {
@@ -135,11 +133,6 @@ pub fn run() {
             commands::project_set_group,
             commands::shell_integration_get,
             commands::shell_integration_set,
-            remote::remote_info,
-            remote::remote_set_enabled,
-            remote::remote_reset_key,
-            remote::remote_set_ntfy,
-            remote::remote_notify,
             updater::update_check,
             updater::update_install,
         ])

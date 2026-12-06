@@ -163,28 +163,7 @@ export const api = {
   },
   /** Download, verify, install and restart. Stops running agents first. */
   updateInstall: () => call<void>("update_install"),
-
-  // Phone access (server over Tailscale + ntfy notifications)
-  remoteInfo: () => call<RemoteInfo>("remote_info"),
-  remoteSetEnabled: (enabled: boolean) => call<RemoteInfo>("remote_set_enabled", { enabled }),
-  remoteResetKey: () => call<RemoteInfo>("remote_reset_key"),
-  remoteSetNtfy: (on: boolean) => call<RemoteInfo>("remote_set_ntfy", { on }),
-  async remoteNotify(title: string, message: string, sessionId?: string): Promise<void> {
-    if (!runtime.isDesktop) return;
-    return call("remote_notify", { title, message, sessionId });
-  },
 };
-
-export interface RemoteInfo {
-  enabled: boolean;
-  running: boolean;
-  port: number;
-  tailscaleIp: string | null;
-  pairUrl: string | null;
-  qr: string | null;
-  ntfyTopic: string;
-  error: string | null;
-}
 
 export interface ImageRef {
   path: string;
