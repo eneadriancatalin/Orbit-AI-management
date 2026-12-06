@@ -42,7 +42,7 @@ import { TerminalPane } from "@/features/terminal/TerminalPane";
 import { ImagesPanel, useSessionImages } from "@/features/images/Images";
 import { useFreeProjectId } from "@/features/free/free";
 import { ProjectIcon } from "./ProjectIcon";
-import { disposeTerminal, getTerminal, resetTerminal } from "@/features/terminal/registry";
+import { disposeTerminal, getTerminal, resetTerminal, syncSize } from "@/features/terminal/registry";
 import { BroadcastDialog, groupAgents } from "./BroadcastDialog";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
@@ -146,6 +146,7 @@ function EndedBar({ session }: { session: Session }) {
     try {
       resetTerminal(session.id);
       await resumeSession(session.id, mode);
+      syncSize(session.id);
     } catch (e) {
       err(e);
     }

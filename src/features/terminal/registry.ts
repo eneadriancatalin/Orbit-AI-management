@@ -26,6 +26,8 @@ export interface TermEntry {
 }
 
 const entries = new Map<string, TermEntry>();
+// Dev builds: the live terminals, for inspecting them from devtools.
+if (import.meta.env.DEV) (window as unknown as { __TERMS__: typeof entries }).__TERMS__ = entries;
 let listening = false;
 
 function cssVar(name: string) {
@@ -241,6 +243,17 @@ export function getTerminal(sessionId: string): TermEntry {
     .catch((e) => term.write(`\x1b[31m${String(e)}\x1b[0m\r\n`));
   entries.set(sessionId, entry);
   return entry;
+}
+
+/**
+ * Tell the agent the terminal's real size. A (re)started agent gets an
+ * estimated size; xterm only reports changes, so without this an agent could
+ * keep drawing at the wrong width (lines ending early, text written over text).
+ */
+export function syncSize(sessionId: string) {
+  const e = entries.get(sessionId);
+  if (!e || !runtime.isDesktop || !e.term.element?.isConnected) return;
+  void api.resize(sessionId, e.term.cols, e.term.rows).catch(() => {});
 }
 
 /** Reset a terminal before a session is relaunched in it. */

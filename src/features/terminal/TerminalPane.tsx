@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
-import { getTerminal } from "./registry";
+import { getTerminal, syncSize } from "./registry";
 import { IconButton } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
 
@@ -28,6 +28,7 @@ export function TerminalPane({ sessionId, focusKey }: { sessionId: string; focus
     ro.observe(el);
     void entry.ready.then(() => {
       fit();
+      syncSize(sessionId);
       entry.term.focus();
     });
     return () => {
