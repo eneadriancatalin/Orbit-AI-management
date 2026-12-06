@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ProjectIcon } from "./ProjectIcon";
 import { GroupIcons } from "./ProjectView";
 import { allMembers, ancestors } from "@/lib/groups";
+import { useFreeProjectId } from "@/features/free/free";
 import { useT } from "@/lib/i18n";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
@@ -36,7 +37,9 @@ export function GroupDialog() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [req]);
 
-  const sorted = useMemo(() => [...projects].sort((a, b) => a.name.localeCompare(b.name)), [projects]);
+  const freeId = useFreeProjectId();
+  // "Free" is ORBIT's home-folder project for loose agents, not a real project.
+  const sorted = useMemo(() => projects.filter((p) => p.id !== freeId).sort((a, b) => a.name.localeCompare(b.name)), [projects, freeId]);
   const groupName = (id?: string | null) => groups.find((g) => g.id === id)?.name;
   // Groups that can go inside this one: not itself, nor a group it sits in.
   const parentId = editing ? editing.parentId : req?.parentId;

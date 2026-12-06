@@ -63,6 +63,7 @@ pub fn run() {
             // Sessions that were live when ORBIT last exited cannot be
             // reattached: ORBIT owned their PTY. Mark them stopped honestly.
             let _ = db::reconcile_orphans(&conn);
+            process::clear_hooks_settings(&data_dir);
             app.manage(AppState {
                 db: Mutex::new(conn),
                 pm: process::ProcessManager::default(),

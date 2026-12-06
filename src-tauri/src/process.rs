@@ -329,6 +329,7 @@ fn on_exit(app: &AppHandle, live: &Arc<LiveSession>, code: Option<i64>, ok: bool
     // Give the reader a moment to drain the final output before we drop the PTY.
     std::thread::sleep(Duration::from_millis(250));
     state.pm.remove(&live.id);
+    remove_hooks_settings(app, &live.id);
     let stopped = live.stop_requested.load(Ordering::SeqCst);
     let (status, ev_type, msg) = if stopped {
         ("stopped", "session.stopped", "Session stopped".to_string())
@@ -432,11 +433,26 @@ pub fn hooks_settings(data_dir: &std::path::Path, session_id: &str) -> Option<Pa
             "PostToolUse": [{ "hooks": [cmd("tool")] }]
         }
     });
-    let dir = data_dir.join("hooks");
+    let dir = hooks_dir(data_dir);
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join(format!("{session_id}.json"));
     std::fs::write(&path, serde_json::to_vec_pretty(&settings).ok()?).ok()?;
     Some(path)
+}
+
+fn hooks_dir(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("hooks")
+}
+
+/// Removes a session's hooks settings once its agent has exited.
+fn remove_hooks_settings(app: &AppHandle, session_id: &str) {
+    let dir = hooks_dir(&app.state::<AppState>().data_dir);
+    let _ = std::fs::remove_file(dir.join(format!("{session_id}.json")));
+}
+
+/// At startup no agent runs, so every hooks settings file is stale.
+pub fn clear_hooks_settings(data_dir: &std::path::Path) {
+    let _ = std::fs::remove_dir_all(hooks_dir(data_dir));
 }
 
 /// Background monitor: waiting detection, deferred prompts, file-change events.
