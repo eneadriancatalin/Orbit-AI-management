@@ -42,7 +42,7 @@ import { TerminalPane } from "@/features/terminal/TerminalPane";
 import { ImagesPanel, useSessionImages } from "@/features/images/Images";
 import { useFreeProjectId } from "@/features/free/free";
 import { ProjectIcon } from "./ProjectIcon";
-import { disposeTerminal, getTerminal, resetTerminal, syncSize } from "@/features/terminal/registry";
+import { disposeTerminal, getTerminal, releaseTerminal, resetTerminal, syncSize } from "@/features/terminal/registry";
 import { BroadcastDialog, groupAgents } from "./BroadcastDialog";
 import { pastedImage } from "@/lib/pasteImage";
 
@@ -143,6 +143,8 @@ function Tab({ session, active, visible, onClose }: { session: Session; active: 
 function EndedBar({ session }: { session: Session }) {
   const resumeSession = useWorkspace((s) => s.resumeSession);
   const t = useT();
+  // The process is gone: let the wheel scroll the history again.
+  useEffect(() => releaseTerminal(session.id), [session.id]);
   const relaunch = async (mode: "resume" | "continue" | "new") => {
     try {
       resetTerminal(session.id);

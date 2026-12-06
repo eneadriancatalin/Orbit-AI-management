@@ -84,6 +84,20 @@ async function copySelection(term: Terminal) {
  * kept in pixels: whole rows go to xterm, the remainder shifts the screen with
  * a transform, and each gesture settles on a row boundary.
  */
+/**
+ * Turns off the modes a terminal app may have left on: mouse reporting,
+ * focus events, bracketed paste, the alternate screen. An app that exits (or
+ * switches renderer, like Claude Code's /tui) without turning mouse reporting
+ * off leaves the wheel going to an app that ignores it: no scrolling.
+ */
+const RESET_MODES = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?25h";
+
+/** The agent's process is gone: drop the modes it left on (see RESET_MODES). */
+export function releaseTerminal(sessionId: string) {
+  const e = entries.get(sessionId);
+  if (e && (e.term.modes.mouseTrackingMode !== "none" || e.term.buffer.active.type === "alternate")) e.term.write(RESET_MODES);
+}
+
 function smoothWheel(term: Terminal, host: HTMLElement) {
   let pos = 0; // px from the top of the buffer
   let target = 0;
@@ -125,8 +139,9 @@ function smoothWheel(term: Terminal, host: HTMLElement) {
   host.style.overflow = "hidden";
   // Capture phase: xterm's own scrollbar would otherwise scroll as well.
   host.addEventListener("wheel", (ev) => {
-    // Apps that use the mouse (full-screen TUIs) get the wheel themselves.
-    if (ev.ctrlKey || term.modes.mouseTrackingMode !== "none" || term.buffer.active.type === "alternate") return;
+    // Apps that use the mouse (full-screen TUIs) get the wheel themselves;
+    // with Shift it always scrolls the history.
+    if (ev.ctrlKey || term.buffer.active.type === "alternate" || (term.modes.mouseTrackingMode !== "none" && !ev.shiftKey)) return;
     ev.preventDefault();
     ev.stopPropagation();
     const h = rowH();
@@ -250,7 +265,7 @@ export function getTerminal(sessionId: string): TermEntry {
       if (data) term.write(data);
       entry.seq = seq;
       entry.live = live;
-      if (!live && data) term.write(`\r\n\x1b[2m── ${tr("end of saved output")} ──\x1b[0m\r\n`);
+      if (!live && data) term.write(`${RESET_MODES}\r\n\x1b[2m── ${tr("end of saved output")} ──\x1b[0m\r\n`);
     })
     .catch((e) => term.write(`\x1b[31m${String(e)}\x1b[0m\r\n`));
   entries.set(sessionId, entry);
@@ -274,7 +289,7 @@ export function resetTerminal(sessionId: string) {
   if (!e) return;
   e.seq = 0;
   e.live = true;
-  e.term.write(`\r\n\x1b[2m── ${tr("session restarted")} ──\x1b[0m\r\n`);
+  e.term.write(`${RESET_MODES}\r\n\x1b[2m── ${tr("session restarted")} ──\x1b[0m\r\n`);
 }
 
 export function disposeTerminal(sessionId: string) {
