@@ -135,8 +135,9 @@ fn apply(app: &AppHandle, live: &Arc<LiveSession>, kind: &str, input: &Value) {
         }
         // A tool ran: the question or permission it waited on was answered.
         "tool" if status == "waiting" => {
-            let was_question = live.detail.lock().unwrap().as_ref().map(|d| d.kind == "question").unwrap_or(false);
-            if was_question {
+            // The question or permission is settled; don't keep showing it.
+            let settled = live.detail.lock().unwrap().as_ref().map(|d| d.kind != "tool").unwrap_or(false);
+            if settled {
                 set_detail(None);
             }
             set_status(app, live, "running", Some(("session.working", "Agent is working again")));
