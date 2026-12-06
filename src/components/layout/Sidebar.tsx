@@ -17,6 +17,7 @@ import type { Group, Project, Session } from "@/types/domain";
 import { UpdateButton } from "@/features/update/UpdateButton";
 import { useT } from "@/lib/i18n";
 import { allMembers, childGroups, subtreeIds } from "@/lib/groups";
+import { detailText } from "@/lib/detail";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
@@ -89,10 +90,11 @@ function LiveSessions({ list, x, more = false }: { list?: Session[]; x: number; 
         <button
           key={s.id}
           onClick={() => openSession(s.id)}
-          title={s.initialPrompt ?? s.title}
+          title={[s.title, detailText(s)].filter(Boolean).join(" · ")}
           style={{ marginLeft: x + 10, width: `calc(100% - ${x + 10}px)` }}
-          className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-label-12 text-gray-900 hover:bg-gray-a100 hover:text-gray-1000"
+          className="flex min-h-7 flex-col justify-center rounded-md px-2 py-1 text-left text-label-12 text-gray-900 hover:bg-gray-a100 hover:text-gray-1000"
         >
+          <span className="flex h-5 w-full items-center gap-2">
           <StatusDot status={s.status} className="size-1.5" />
           <span className="min-w-0 flex-1 truncate">{s.title}</span>
           <span
@@ -103,6 +105,10 @@ function LiveSessions({ list, x, more = false }: { list?: Session[]; x: number; 
           >
             {s.status === "waiting" ? t("waiting") : s.status === "idle" ? t("ready") : t("working")}
           </span>
+          </span>
+          {detailText(s) && (
+            <span className={cn("block w-full truncate pl-3.5 font-mono text-[11px] leading-4", s.status === "waiting" ? "text-amber-900" : "text-gray-800")}>{detailText(s)}</span>
+          )}
         </button>
         </Branch>
       ))}

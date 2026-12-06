@@ -484,7 +484,7 @@ fn build_launch(state: &AppState, session_id: &str, agent: &AgentDto, target: &a
     let mut args = target.prefix_args.clone();
     // Claude Code tells ORBIT through hooks when it asks something or is done.
     if agent.id == "claude-code" && !target.via_shell {
-        if let Some(path) = process::hooks_settings(&state.data_dir, session_id) {
+        if let Some(path) = crate::hooks::write_settings(&state.data_dir, session_id) {
             args.push("--settings".into());
             args.push(path.to_string_lossy().into());
         }

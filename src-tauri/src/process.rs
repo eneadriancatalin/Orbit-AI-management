@@ -14,6 +14,7 @@ use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::procutil::kill_tree;
+use crate::models::SessionDetail;
 use crate::state::AppState;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
@@ -56,7 +57,11 @@ pub struct LiveSession {
     pub status: Mutex<String>,
     /// Set once the agent reports its state through ORBIT's hooks (Claude
     /// Code): from then on the hooks, not output silence, drive the status.
-    hooked: AtomicBool,
+    pub(crate) hooked: AtomicBool,
+    /// What the agent is doing or asking right now (from hooks).
+    pub(crate) detail: Mutex<Option<SessionDetail>>,
+    /// How far the session's hook events file has been read.
+    pub(crate) hook_offset: Mutex<u64>,
     stop_requested: AtomicBool,
     /// Prompt to type once the agent's UI is ready (when not passed as an arg).
     pending_prompt: Mutex<Option<String>>,
@@ -164,6 +169,8 @@ impl ProcessManager {
             last_input: Mutex::new(None),
             status: Mutex::new("running".into()),
             hooked: AtomicBool::new(false),
+            detail: Mutex::new(None),
+            hook_offset: Mutex::new(0),
             stop_requested: AtomicBool::new(false),
             pending_prompt: Mutex::new(spec.pending_prompt.filter(|p| !p.trim().is_empty())),
             git_fingerprint: Mutex::new(git::status_fingerprint(&spec.cwd).map(|f| f.0)),
@@ -329,7 +336,7 @@ fn on_exit(app: &AppHandle, live: &Arc<LiveSession>, code: Option<i64>, ok: bool
     // Give the reader a moment to drain the final output before we drop the PTY.
     std::thread::sleep(Duration::from_millis(250));
     state.pm.remove(&live.id);
-    remove_hooks_settings(app, &live.id);
+    crate::hooks::remove(&state.data_dir, &live.id);
     let stopped = live.stop_requested.load(Ordering::SeqCst);
     let (status, ev_type, msg) = if stopped {
         ("stopped", "session.stopped", "Session stopped".to_string())
@@ -373,7 +380,7 @@ pub fn emit_session(app: &AppHandle, session_id: &str) {
     }
 }
 
-fn set_status(app: &AppHandle, live: &Arc<LiveSession>, status: &str, event: Option<(&str, &str)>) {
+pub(crate) fn set_status(app: &AppHandle, live: &Arc<LiveSession>, status: &str, event: Option<(&str, &str)>) {
     {
         let mut s = live.status.lock().unwrap();
         if *s == status {
@@ -386,73 +393,21 @@ fn set_status(app: &AppHandle, live: &Arc<LiveSession>, status: &str, event: Opt
         let db = state.db.lock().unwrap();
         let _ = db::set_session_status(&db, &live.id, status);
     }
+    if status != "running" && status != "waiting" {
+        *live.detail.lock().unwrap() = None;
+    }
     if let Some((t, c)) = event {
         emit_event(app, &live.id, t, c);
     }
     emit_session(app, &live.id);
-}
-
-/// A state report from an agent's hook (see `hooks_settings`), forwarded by a
-/// second ORBIT process started as `orbit --orbit-hook <session> <kind>`.
-pub fn on_hook(app: &AppHandle, session_id: &str, kind: &str) {
-    let state = app.state::<AppState>();
-    let Some(live) = state.pm.get(session_id) else { return };
-    live.hooked.store(true, Ordering::SeqCst);
-    let status = live.status.lock().unwrap().clone();
-    match kind {
-        "prompt" => set_status(app, &live, "running", Some(("session.working", "Agent is working"))),
-        // A tool ran: the question or permission it waited on was answered.
-        "tool" if status == "waiting" => set_status(app, &live, "running", Some(("session.working", "Agent is working again"))),
-        "permission" | "ask" => set_status(app, &live, "waiting", Some(("session.waiting", "Agent is waiting for your answer"))),
-        "stop" => set_status(app, &live, "idle", Some(("session.idle", "Agent finished and is ready for your next message"))),
-        _ => {}
-    }
-}
-
-/// Claude Code settings that report the agent's state to ORBIT through hooks:
-/// a question or permission prompt, a finished turn, a new prompt, a tool run.
-/// Written per session; returns the file to pass with `--settings`.
-pub fn hooks_settings(data_dir: &std::path::Path, session_id: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let cmd = |kind: &str| {
-        serde_json::json!({
-            "type": "command",
-            "command": exe.to_string_lossy(),
-            "args": ["--orbit-hook", session_id, kind],
-            "async": true,
-            "timeout": 10
-        })
-    };
-    let settings = serde_json::json!({
-        "hooks": {
-            "SessionStart": [{ "hooks": [cmd("start")] }],
-            "UserPromptSubmit": [{ "hooks": [cmd("prompt")] }],
-            "Stop": [{ "hooks": [cmd("stop")] }],
-            "Notification": [{ "matcher": "permission_prompt|elicitation_dialog", "hooks": [cmd("permission")] }],
-            "PreToolUse": [{ "matcher": "AskUserQuestion", "hooks": [cmd("ask")] }],
-            "PostToolUse": [{ "hooks": [cmd("tool")] }]
+    // The agent needs you and ORBIT is in the background: flash its taskbar button.
+    if status == "waiting" {
+        if let Some(w) = app.get_webview_window("main") {
+            if !w.is_focused().unwrap_or(true) {
+                let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical));
+            }
         }
-    });
-    let dir = hooks_dir(data_dir);
-    std::fs::create_dir_all(&dir).ok()?;
-    let path = dir.join(format!("{session_id}.json"));
-    std::fs::write(&path, serde_json::to_vec_pretty(&settings).ok()?).ok()?;
-    Some(path)
-}
-
-fn hooks_dir(data_dir: &std::path::Path) -> PathBuf {
-    data_dir.join("hooks")
-}
-
-/// Removes a session's hooks settings once its agent has exited.
-fn remove_hooks_settings(app: &AppHandle, session_id: &str) {
-    let dir = hooks_dir(&app.state::<AppState>().data_dir);
-    let _ = std::fs::remove_file(dir.join(format!("{session_id}.json")));
-}
-
-/// At startup no agent runs, so every hooks settings file is stale.
-pub fn clear_hooks_settings(data_dir: &std::path::Path) {
-    let _ = std::fs::remove_dir_all(hooks_dir(data_dir));
+    }
 }
 
 /// Background monitor: waiting detection, deferred prompts, file-change events.
@@ -462,11 +417,16 @@ pub fn start_monitor(app: AppHandle) {
         .spawn(move || {
             let mut tick: u64 = 0;
             loop {
-                std::thread::sleep(Duration::from_secs(1));
+                // Hook events are read 4× a second; the rest runs once a second.
+                std::thread::sleep(Duration::from_millis(250));
                 tick += 1;
                 let state = app.state::<AppState>();
                 for live in state.pm.live() {
                     if live.stop_requested.load(Ordering::SeqCst) {
+                        continue;
+                    }
+                    crate::hooks::poll(&app, &state.data_dir, &live);
+                    if tick % 4 != 0 {
                         continue;
                     }
                     let last_out = *live.last_output.lock().unwrap();
@@ -491,7 +451,7 @@ pub fn start_monitor(app: AppHandle) {
                     } else if status == "running" && quiet_for.map(|q| q > QUIET_FOR_WAITING).unwrap_or(live.started.elapsed() > QUIET_FOR_WAITING) {
                         set_status(&app, &live, "waiting", Some(("session.waiting", "Agent is idle — likely waiting for your input")));
                     }
-                    if tick % 5 == 0 {
+                    if tick % 20 == 0 {
                         check_files(&app, &live);
                     }
                 }

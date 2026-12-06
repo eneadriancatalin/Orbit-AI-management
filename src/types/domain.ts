@@ -98,6 +98,13 @@ export interface FileDiff {
   truncated: boolean;
 }
 
+/** "tool": what it is doing, e.g. "Bash: npm run build"; "permission": the tool it wants
+ *  to run; "question": what it asks you. */
+export interface SessionDetail {
+  kind: "tool" | "permission" | "question";
+  text: string;
+}
+
 export interface Session {
   id: string;
   projectId: string;
@@ -120,6 +127,8 @@ export interface Session {
   lastActivityAt: string;
   /** ORBIT currently owns a live PTY for this session. */
   attached: boolean;
+  /** What a live agent is doing or asking right now, when it reports it (Claude Code). */
+  detail?: SessionDetail | null;
   /** The agent can resume this exact conversation. */
   resumable: boolean;
 }

@@ -129,6 +129,16 @@ pub struct SessionDto {
     pub attached: bool,
     /// True when the agent supports resuming this exact conversation.
     pub resumable: bool,
+    /// What a live agent is doing or asking right now, when it reports it.
+    pub detail: Option<SessionDetail>,
+}
+
+/// "tool": what it is doing (e.g. "Bash: npm run build"); "permission": the
+/// tool it wants to run; "question": what it asks you.
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionDetail {
+    pub kind: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

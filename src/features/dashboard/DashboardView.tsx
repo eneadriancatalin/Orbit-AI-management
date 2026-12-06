@@ -14,6 +14,7 @@ import { StatusDot } from "@/components/ui/status";
 import { ProjectIcon } from "@/features/project/ProjectIcon";
 import { GroupIcons } from "@/features/project/ProjectView";
 import { allMembers } from "@/lib/groups";
+import { detailText } from "@/lib/detail";
 
 type Range = "today" | "7d" | "30d" | "all";
 const HOUR = 3600e3;
@@ -112,13 +113,14 @@ function SessionRow({ s, right }: { s: Session; right: ReactNode }) {
   return (
     <button
       onClick={() => useUI.getState().openSession(s.id)}
-      className="flex h-12 w-full shrink-0 items-center gap-3 border-b border-gray-a300 px-4 text-left last:border-b-0 hover:bg-gray-a100"
+      className="flex min-h-12 w-full shrink-0 items-center gap-3 border-b py-1.5 border-gray-a300 px-4 text-left last:border-b-0 hover:bg-gray-a100"
       title={s.initialPrompt ?? s.title}
     >
       {owner.icon}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-label-13 font-medium text-gray-1000">{owner.name}</span>
         <span className="truncate text-label-12 text-gray-900">{s.title}</span>
+        {detailText(s) && <span className={cn("truncate font-mono text-[11px]", s.status === "waiting" ? "text-amber-900" : "text-gray-800")}>{detailText(s)}</span>}
       </span>
       <span className="shrink-0 text-label-12 text-gray-800">{right}</span>
     </button>

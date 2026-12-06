@@ -14,6 +14,7 @@ mod commands;
 mod db;
 mod error;
 mod git;
+mod hooks;
 mod images;
 mod models;
 mod process;
@@ -28,17 +29,14 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // An agent hook reporting to ORBIT: record it and exit, no app start.
+    if hooks::run_if_hook() {
+        return;
+    }
     tauri::Builder::default()
         // Must be first: a second launch (e.g. "Open in ORBIT" from Explorer)
         // forwards its arguments here and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            // An agent hook reporting its state (see process::hooks_settings).
-            if let Some(i) = argv.iter().position(|a| a == "--orbit-hook") {
-                if let (Some(sid), Some(kind)) = (argv.get(i + 1), argv.get(i + 2)) {
-                    process::on_hook(app, sid, kind);
-                }
-                return;
-            }
             match shell::open_arg(&argv) {
                 Some(path) => shell::handle_open(app, &path),
                 None => {
@@ -54,16 +52,12 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::PendingUpdate::default())
         .setup(|app| {
-            // A hook report with no ORBIT running to receive it: nothing to do.
-            if std::env::args().any(|a| a == "--orbit-hook") {
-                std::process::exit(0);
-            }
             let data_dir = app.path().app_data_dir().expect("no app data dir");
             let conn = db::open(&data_dir.join("orbit.db")).map_err(|e| e.to_string())?;
             // Sessions that were live when ORBIT last exited cannot be
             // reattached: ORBIT owned their PTY. Mark them stopped honestly.
             let _ = db::reconcile_orphans(&conn);
-            process::clear_hooks_settings(&data_dir);
+            hooks::clear(&data_dir);
             app.manage(AppState {
                 db: Mutex::new(conn),
                 pm: process::ProcessManager::default(),

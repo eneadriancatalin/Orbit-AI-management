@@ -6,6 +6,7 @@ const ro: Record<string, string> = {
   waiting: "te așteaptă",
   working: "lucrează",
   ready: "gata",
+  "Wants to run {what}": "Vrea să ruleze {what}",
   "An agent finished and is ready": "Un agent a terminat și e gata",
   "{name} is no longer in a group": "{name} nu mai este într-un grup",
   "Remove {name} from ORBIT?": "Elimini {name} din ORBIT?",

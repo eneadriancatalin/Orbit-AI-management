@@ -5,6 +5,7 @@ import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
 import { tr } from "@/lib/i18n";
+import { detailText } from "@/lib/detail";
 
 /** The session the last notification was about, so focusing ORBIT can open it. */
 let pending: { sessionId: string; at: number } | null = null;
@@ -78,7 +79,8 @@ export function notifyTransition(prev: Session | undefined, next: Session) {
         : next.status === "error"
           ? tr("{where}: the agent stopped with an error", { where: w })
           : tr("{where}: the agent finished", { where: w });
-    void desktop(title, next.title, next.id);
+    const d = detailText(next);
+    void desktop(title, waiting && d ? `${d} · ${next.title}` : next.title, next.id);
   }
 }
 

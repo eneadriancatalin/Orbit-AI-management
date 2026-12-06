@@ -20,6 +20,7 @@ impl AppState {
         let attached = self.pm.is_live(&row.id);
         let resumable = row.agent_session_id.is_some()
             && agents::adapter_for(&row.agent_id).map(|a| a.capabilities().resume && a.assigns_session_id()).unwrap_or(false);
-        SessionDto { row, attached, resumable }
+        let detail = self.pm.get(&row.id).and_then(|l| l.detail.lock().unwrap().clone());
+        SessionDto { row, attached, resumable, detail }
     }
 }
