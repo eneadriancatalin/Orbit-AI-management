@@ -17,6 +17,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Send,
   Settings2,
   Sparkles,
   Square,
@@ -41,7 +42,8 @@ import { TerminalPane } from "@/features/terminal/TerminalPane";
 import { ImagesPanel, useSessionImages } from "@/features/images/Images";
 import { useFreeProjectId } from "@/features/free/free";
 import { ProjectIcon } from "./ProjectIcon";
-import { disposeTerminal, resetTerminal } from "@/features/terminal/registry";
+import { disposeTerminal, getTerminal, resetTerminal } from "@/features/terminal/registry";
+import { BroadcastDialog, groupAgents } from "./BroadcastDialog";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
@@ -86,6 +88,9 @@ export async function startIn(scope: Scope, prompt = "", agentId?: string, pickC
       useWorktree: false,
       ...defaultTermSize(),
     });
+    // The terminal answers the agent's start-up queries (cursor position),
+    // so it must exist even when the session isn't shown yet.
+    getTerminal(s.id);
     if (open) useUI.getState().openSession(s.id);
     return true;
   } catch (e) {
@@ -626,6 +631,9 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
   const { closeTerminal, setLastTab, setLayout, openDiff, ask, navigate } = useUI.getState();
   const t = useT();
   const isFree = useFreeProjectId() === projectId;
+  const [broadcast, setBroadcast] = useState(false);
+  const groupsAll = useWorkspace((s) => s.groups);
+  const groupLive = useMemo(() => (group ? groupAgents(sessions, groupsAll, group, members) : []), [sessions, groupsAll, group, members]);
 
   const mine = useMemo(() => (scope ? sessions.filter((s) => inScope(scope, s)) : []), [sessions, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabs = useMemo(
@@ -812,11 +820,19 @@ export function ProjectView({ projectId, groupId, sessionId, fresh }: { projectI
               </IconButton>
             </Tooltip>
           ) : (
+            <>
+            {groupLive.length > 0 && (
+              <Button variant="secondary" size="small" prefix={<Send className="size-3.5" />} onClick={() => setBroadcast(true)}>
+                {t("Message all ({n})", { n: groupLive.length })}
+              </Button>
+            )}
+            <BroadcastDialog open={broadcast} onClose={() => setBroadcast(false)} group={scope.group} members={scope.members} />
             <Tooltip content={t("Edit group")}>
               <IconButton onClick={() => useUI.getState().openGroupDialog({ groupId: scope.group.id })} aria-label={t("Edit group")}>
                 <Pencil className="size-4" />
               </IconButton>
             </Tooltip>
+            </>
           )}
           {(focusedSession || scope.kind === "project") && (
             <Menu>
