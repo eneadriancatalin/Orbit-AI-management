@@ -70,6 +70,7 @@ const ro: Record<string, string> = {
   "1 agent": "1 agent",
   "{n} agents": "{n} agenți",
   Send: "Trimite",
+  "Write to the agent… (Enter sends, Shift+Enter new line)": "Scrie agentului… (Enter trimite, Shift+Enter rând nou)",
   "Done, your turn": "A terminat, e rândul tău",
   Idle: "Inactiv",
   Finished: "Terminat",

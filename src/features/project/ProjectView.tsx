@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Bookmark,
   ChevronDown,
@@ -507,12 +507,71 @@ function Pane({
             </div>
             {showImages && <ImagesPanel sessionId={session.id} images={images} onClose={() => setShowImages(false)} />}
           </div>
-          {!isLive(session) && <EndedBar session={session} />}
+          {isLive(session) ? <Composer sessionId={session.id} /> : <EndedBar session={session} />}
         </>
       ) : (
         <StartPanel scope={scope} history={history} />
       )}
     </section>
+  );
+}
+
+/** Unsent text per session, kept while you switch between sessions. */
+const drafts = new Map<string, string>();
+
+/**
+ * A normal text box under the terminal: select all, copy/paste and several
+ * lines work as anywhere else. Enter types the text into the agent; Shift+Enter
+ * adds a line.
+ */
+function Composer({ sessionId }: { sessionId: string }) {
+  const t = useT();
+  const [text, setText] = useState(() => drafts.get(sessionId) ?? "");
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    drafts.set(sessionId, text);
+  }, [sessionId, text]);
+  // Grow with the text, up to about 8 lines.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
+  }, [text]);
+  const send = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      await api.sendMessage(sessionId, text);
+      setText("");
+    } catch (e) {
+      err(e);
+    } finally {
+      setBusy(false);
+      ref.current?.focus();
+    }
+  };
+  return (
+    <div className="flex shrink-0 items-end gap-2 border-t border-gray-a300 bg-bg-200 px-2 py-2">
+      <textarea
+        ref={ref}
+        rows={1}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void send();
+          }
+        }}
+        placeholder={t("Write to the agent… (Enter sends, Shift+Enter new line)")}
+        className="min-h-8 flex-1 resize-none rounded-md bg-bg-100 px-3 py-1.5 text-copy-14 text-gray-1000 shadow-border outline-none placeholder:text-gray-700 focus:shadow-[0_0_0_1px_var(--ds-gray-alpha-600)]"
+      />
+      <IconButton onClick={() => void send()} disabled={!text.trim() || busy} aria-label={t("Send")}>
+        <Send className="size-4" />
+      </IconButton>
+    </div>
   );
 }
 
