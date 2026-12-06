@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 export type SessionFilter = "all" | "active" | "waiting" | "completed" | "failed";
-export type SettingsSection = "general" | "agents" | "terminal" | "git" | "shortcuts";
+export type SettingsSection = "general" | "agents" | "terminal" | "git" | "phone" | "shortcuts";
 
 export type Route =
   | { kind: "sessions"; filter: SessionFilter }

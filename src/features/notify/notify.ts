@@ -1,6 +1,6 @@
 import { isPermissionGranted, onAction, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import type { Session } from "@/types/domain";
-import { runtime } from "@/services/backend";
+import { api, runtime } from "@/services/backend";
 import { useSettings } from "@/store/settings";
 import { useUI } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
@@ -69,7 +69,7 @@ export function notifyTransition(prev: Session | undefined, next: Session) {
   const ws = useWorkspace.getState();
   const where = next.groupId ? ws.groups.find((g) => g.id === next.groupId)?.name : ws.projects.find((p) => p.id === next.projectId)?.name;
   if (values["notify.sound"]) chime(waiting ? "waiting" : "finished");
-  if (values["notify.desktop"] && !document.hasFocus()) {
+  if (!document.hasFocus()) {
     pending = { sessionId: next.id, at: Date.now() };
     const w = where ?? "ORBIT";
     const title = waiting
@@ -80,7 +80,10 @@ export function notifyTransition(prev: Session | undefined, next: Session) {
           ? tr("{where}: the agent stopped with an error", { where: w })
           : tr("{where}: the agent finished", { where: w });
     const d = detailText(next);
-    void desktop(title, waiting && d ? `${d} · ${next.title}` : next.title, next.id);
+    const body = waiting && d ? `${d} · ${next.title}` : next.title;
+    if (values["notify.desktop"]) void desktop(title, body, next.id);
+    // On the phone too, when phone notifications are on (Settings → Phone).
+    void api.remoteNotify(title, body, next.id).catch(() => {});
   }
 }
 

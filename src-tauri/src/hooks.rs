@@ -143,6 +143,10 @@ fn apply(app: &AppHandle, live: &Arc<LiveSession>, kind: &str, input: &Value) {
             set_status(app, live, "running", Some(("session.working", "Agent is working again")));
         }
         "permission" => {
+            // Claude Code also sends this while its own question waits: keep the question.
+            if live.detail.lock().unwrap().as_ref().map(|d| d.kind == "question").unwrap_or(false) {
+                return;
+            }
             // The permission is for the tool announced just before (PreToolUse).
             let tool = live.detail.lock().unwrap().as_ref().filter(|d| d.kind == "tool").map(|d| d.text.clone());
             let text = tool.unwrap_or_else(|| clip(input["message"].as_str().unwrap_or(""), 200));

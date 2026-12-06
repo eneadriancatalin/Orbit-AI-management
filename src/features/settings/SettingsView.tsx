@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   SlidersHorizontal,
+  Smartphone,
   SquareTerminal,
   Trash2,
 } from "lucide-react";
@@ -18,7 +19,7 @@ import { toast } from "sonner";
 import { useUI, type SettingsSection, type Theme } from "@/store/ui";
 import { useWorkspace } from "@/store/workspace";
 import { useSettings, type OrbitSettings } from "@/store/settings";
-import { api, pickFile, pickFolder, runtime, type ShellIntegration } from "@/services/backend";
+import { api, pickFile, pickFolder, runtime, type RemoteInfo, type ShellIntegration } from "@/services/backend";
 import { refreshTerminals } from "@/features/terminal/registry";
 import { cn } from "@/lib/cn";
 import { modKey } from "@/lib/format";
@@ -34,6 +35,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: "agents", label: "Agents", icon: <Bot /> },
   { id: "terminal", label: "Terminal", icon: <SquareTerminal /> },
   { id: "git", label: "Git", icon: <GitBranch /> },
+  { id: "phone", label: "Phone", icon: <Smartphone /> },
   { id: "shortcuts", label: "Keyboard Shortcuts", icon: <Keyboard /> },
 ];
 
@@ -639,6 +641,119 @@ const SHORTCUTS: [string, string[]][] = [
   ["Show shortcuts", ["?"]],
 ];
 
+/* ------------------------------------------------------------------ Phone */
+
+function PhoneSettings() {
+  const t = useT();
+  const [info, setInfo] = useState<RemoteInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.remoteInfo().then(setInfo).catch(fail);
+  useEffect(() => {
+    void load();
+  }, []);
+  const run = async (f: () => Promise<RemoteInfo>) => {
+    setBusy(true);
+    try {
+      setInfo(await f());
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!runtime.isDesktop) return null;
+  if (!info) return null;
+  const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast.success(t("Copied")));
+  return (
+    <>
+      <SettingCard
+        title={t("Phone access")}
+        description={t("See your agents and write to them from your phone. The agents keep running on this PC; the phone reaches it through Tailscale, a free private network between your devices.")}
+        footer={info.enabled && info.running ? <span>{t("Anyone with your unlocked phone can type into your agents. A new key unpairs every phone.")}</span> : undefined}
+      >
+        <Field label={t("Allow phone access")} hint={t("Only devices on your Tailscale network, and only with the pairing key.")}>
+          <Toggle checked={info.enabled} disabled={busy} onChange={(v) => void run(() => api.remoteSetEnabled(v))} />
+        </Field>
+        {info.error && <p className="mt-2 text-copy-13 text-red-900">{info.error}</p>}
+        {info.enabled && info.running && !info.tailscaleIp && (
+          <div className="mt-3 rounded-md bg-amber-700/10 p-4 text-copy-14 text-gray-1000 shadow-[inset_0_0_0_1px_var(--ds-amber-700)]">
+            <p className="font-medium">{t("Tailscale isn't running on this PC.")}</p>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 text-gray-900">
+              <li>{t("Install Tailscale on this PC and on your phone (tailscale.com/download).")}</li>
+              <li>{t("Sign in with the same account on both.")}</li>
+              <li>{t("Come back here: the QR code appears.")}</li>
+            </ol>
+            <div className="mt-3 flex gap-2">
+              <Button size="small" variant="secondary" prefix={<RefreshCw className="size-3.5" />} onClick={() => void load()}>
+                {t("Check again")}
+              </Button>
+              <Button size="small" variant="secondary" prefix={<ExternalLink className="size-3.5" />} onClick={() => void api.openUrl("https://tailscale.com/download")}>
+                tailscale.com
+              </Button>
+            </div>
+          </div>
+        )}
+        {info.pairUrl && info.qr && (
+          <div className="mt-3 flex flex-wrap items-start gap-6">
+            <div className="size-[220px] shrink-0 overflow-hidden rounded-lg bg-white [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: info.qr }} />
+            <div className="min-w-0 flex-1 text-copy-14">
+              <ol className="list-decimal space-y-2 pl-5 text-gray-900">
+                <li>{t("Turn on Tailscale on your phone.")}</li>
+                <li>{t("Scan the code with the phone camera and open the link.")}</li>
+                <li>{t("In the browser menu choose “Add to Home screen”: ORBIT opens like an app.")}</li>
+              </ol>
+              <div className="mt-4 flex items-center gap-2">
+                <code className="selectable truncate rounded-md bg-bg-200 px-2 py-1 font-mono text-[13px] text-gray-1000 shadow-border">{`http://${info.tailscaleIp}:${info.port}`}</code>
+              </div>
+              <div className="mt-4 flex gap-2">
+                <Button size="small" variant="secondary" prefix={<RefreshCw className="size-3.5" />} disabled={busy} onClick={() => void run(api.remoteResetKey)}>
+                  {t("New key")}
+                </Button>
+              </div>
+              <p className="mt-3 text-label-12 text-gray-800">{t("If Windows asks whether ORBIT may use the network, allow it (private networks are enough).")}</p>
+            </div>
+          </div>
+        )}
+      </SettingCard>
+      <SettingCard
+        title={t("Notifications on the phone")}
+        description={t("When an agent waits for you or is done and ORBIT isn't in front, your phone gets a notification too, through the free ntfy app. Tapping it opens the session.")}
+        footer={info.ntfyTopic ? <span>{t("The text passes through ntfy.sh. The topic is secret: only someone who knows it can read it.")}</span> : undefined}
+      >
+        <Field label={t("Send notifications to the phone")}>
+          <Toggle checked={!!info.ntfyTopic} disabled={busy} onChange={(v) => void run(() => api.remoteSetNtfy(v))} />
+        </Field>
+        {info.ntfyTopic && (
+          <div className="mt-3 text-copy-14">
+            <ol className="list-decimal space-y-2 pl-5 text-gray-900">
+              <li>{t("Install the ntfy app on your phone (Google Play or App Store).")}</li>
+              <li>
+                {t("Tap + and subscribe to this topic:")}{" "}
+                <button onClick={() => copy(info.ntfyTopic)} className="selectable rounded-md bg-bg-200 px-2 py-0.5 font-mono text-[13px] text-gray-1000 shadow-border hover:bg-gray-a200">
+                  {info.ntfyTopic}
+                </button>
+              </li>
+            </ol>
+            <Button
+              className="mt-4"
+              size="small"
+              variant="secondary"
+              onClick={() =>
+                void api
+                  .remoteNotify("ORBIT", t("Phone notifications work."))
+                  .then(() => toast.success(t("Test notification sent")))
+                  .catch(fail)
+              }
+            >
+              {t("Send a test notification")}
+            </Button>
+          </div>
+        )}
+      </SettingCard>
+    </>
+  );
+}
+
 function Shortcuts() {
   const t = useT();
   return (
@@ -685,6 +800,7 @@ export function SettingsView({ section }: { section: SettingsSection }) {
         {section === "agents" && <Agents />}
         {section === "terminal" && <TerminalSettings />}
         {section === "git" && <GitSettings />}
+        {section === "phone" && <PhoneSettings />}
         {section === "shortcuts" && <Shortcuts />}
       </div>
     </div>
