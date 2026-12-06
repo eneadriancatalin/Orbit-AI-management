@@ -1,6 +1,6 @@
 [package]
 name = "orbit"
-version = "0.2.5"
+version = "0.2.6"
 description = "ORBIT — command center for AI coding agents"
 edition = "2021"
 license = "MIT"
